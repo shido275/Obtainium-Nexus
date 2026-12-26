@@ -9,6 +9,14 @@ in the background.
 This guide explains the architecture, the major subsystems, and the conventions you
 should follow when working in this codebase.
 
+> **Obtainium Nexus fork:** platform contracts and desktop/iOS adapters live under
+> `lib/nexus/platform/` and `lib/nexus/install/`. `main(List<String> args)` accepts
+> `--bg-check` on desktop for headless background checks and forwards `obtainiumnexus://`
+> / `obtainium://` links through the single-instance guard. Keep new cross-platform
+> logic in `lib/nexus/` and keep Android-only plugin calls behind the guards described
+> in `docs/NEXUS_DEV.md`. Rebrand/identity, upstream sync steps, dependency support and
+> P0/P1 status are also in `docs/NEXUS_DEV.md`.
+
 ---
 
 ## 1. Tech stack & entry points
@@ -551,7 +559,7 @@ APKMirror is track-only and keeps regular-page traffic to a minimum:
   `allowAddingAppsWithoutCheck` is on and the check fails unexpectedly; the next
   successful check fills it in and the real package ID is adopted on first install.
   Until then (this also covers apps imported without APK URLs, e.g. from an
-  `obtainium://app/` link), checks apply the minimum update age as the add flow does:
+  `obtainiumnexus://app/` link), checks apply the minimum update age as the add flow does:
   a release that is too young fails with `MinUpdateAgeError` instead of being
   suppressed, since there is no earlier release to keep.
 
@@ -583,23 +591,26 @@ URI host as the **action** and dispatches accordingly:
 | `open` | `uri.queryParameters['id']` (package name) | Waits for apps to load, then opens that app's page, or shows "App not found" |
 
 Inbound links arrive via `AppLinks` (Android App Links / intent filters) — the
-`obtainium://` scheme is registered in `AndroidManifest.xml`. Both `getInitialLink()`
+`obtainiumnexus://` scheme is registered in `AndroidManifest.xml`. The legacy
+`obtainium://` scheme stays registered so shared config links from the upstream
+redirector still open Nexus (Android shows a chooser if upstream Obtainium is
+also installed). Both `getInitialLink()`
 (cold start) and `uriLinkStream` (warm start) feed into `interpretLink`, with a
 dedup guard so the initial link isn't processed twice.
 
 Flutter's built-in route-based deeplinking is disabled
 (`flutter_deeplinking_enabled=false` in `AndroidManifest.xml`). The engine
-default is enabled, which pushed every `obtainium://` intent to the Navigator
+default is enabled, which pushed every deep-link intent to the Navigator
 as a route with no matching handler and logged an `onUnknownRoute` error
 alongside this dispatcher.
 
 The **share sheet** (`ACTION_SEND` intent) added in the `MainActivity.kt` native layer
-rewrites shared URLs as `obtainium://add/<url>` before they reach `interpretLink`, so
+rewrites shared URLs as `obtainiumnexus://add/<url>` before they reach `interpretLink`, so
 the same Dart-side dispatch handles both manual deeplinks and share-target intents.
 
 Likewise, **Settings > App info > App details** sends `ACTION_SHOW_APP_INFO` (with
 `EXTRA_PACKAGE_NAME`) to the app's installer. `MainActivity.kt` rewrites it as
-`obtainium://open?id=<package>`, so apps installed by Obtainium get a working
+`obtainiumnexus://open?id=<package>`, so apps installed by Obtainium Nexus get a working
 App details button that opens their page.
 
 ### Reusable components (`lib/components/`)
@@ -926,6 +937,19 @@ dart format --set-exit-if-changed .
 flutter run            # default flavour
 flutter build apk --flavor normal   # or use ./build.sh
 ```
+
+Desktop and iOS shells live in `windows/`, `macos/`, `linux/` and `ios/` and share
+`lib/main.dart`. Shell builds (feature port is P1 in `PLAN.md`):
+
+```bash
+flutter build windows --release
+flutter build macos --release
+flutter build linux --release
+flutter build ios --release --no-codesign
+```
+
+`.github/workflows/release.yml` builds all five platforms on manual dispatch; see
+`docs/NEXUS_DEV.md` for the job list and artifact names.
 
 - **Flavours:** `normal` (default, `lib/main.dart`) and `fdroid` (`lib/main_fdroid.dart`,
   reproducible-build friendly).

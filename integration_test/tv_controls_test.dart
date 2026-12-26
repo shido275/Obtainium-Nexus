@@ -222,11 +222,11 @@ void main() {
     await pumpUntil(tester, find.text('Pick export directory'));
     expect(find.text('Use the Downloads folder'), findsOneWidget);
 
-    // Export with the remote; the file lands in Downloads/Obtainium.
+    // Export with the remote; the file lands in Downloads/Obtainium Nexus.
     await pressUntil(
       tester,
       LogicalKeyboardKey.arrowDown,
-      () => focusIsOnText('Obtainium export'),
+      () => focusIsOnText('Obtainium Nexus export'),
       reason: 'export row reachable',
     );
     await pressKey(tester, LogicalKeyboardKey.select);

@@ -112,6 +112,15 @@ List<MapEntry<String, String>> assumed2DlistToStringMapList(
 // App
 // ------------------------------------------------------------------------
 
+enum PackageFormat {
+  apk,
+  ipa;
+
+  static PackageFormat fromJson(Object? value) => value is String
+      ? (values.asNameMap()[value] ?? PackageFormat.apk)
+      : PackageFormat.apk;
+}
+
 class App {
   final String id;
   final String url;
@@ -119,6 +128,7 @@ class App {
   final String name;
   final String? installedVersion;
   final String latestVersion;
+  final PackageFormat packageFormat;
   final List<MapEntry<String, String>> apkUrls;
   final List<MapEntry<String, String>> otherAssetUrls;
   final int preferredApkIndex;
@@ -149,6 +159,7 @@ class App {
     required this.name,
     this.installedVersion,
     required this.latestVersion,
+    this.packageFormat = PackageFormat.apk,
     this.apkUrls = const [],
     this.otherAssetUrls = const [],
     required this.preferredApkIndex,
@@ -209,6 +220,7 @@ class App {
     String? name,
     Object? installedVersion = _sentinel,
     String? latestVersion,
+    PackageFormat? packageFormat,
     List<MapEntry<String, String>>? apkUrls,
     List<MapEntry<String, String>>? otherAssetUrls,
     int? preferredApkIndex,
@@ -241,6 +253,7 @@ class App {
           ? this.installedVersion
           : installedVersion as String?,
       latestVersion: latestVersion ?? this.latestVersion,
+      packageFormat: packageFormat ?? this.packageFormat,
       apkUrls: apkUrls ?? List<MapEntry<String, String>>.from(this.apkUrls),
       otherAssetUrls:
           otherAssetUrls ??
@@ -307,6 +320,7 @@ class App {
             ? null
             : json['installedVersion'] as String,
         latestVersion: (json['latestVersion'] ?? tr('unknown')) as String,
+        packageFormat: PackageFormat.fromJson(json['packageFormat']),
         apkUrls: assumed2DlistToStringMapList(
           jsonDecode((json['apkUrls'] ?? '[["placeholder", "placeholder"]]')),
         ),
@@ -369,6 +383,7 @@ class App {
     'name': name,
     'installedVersion': installedVersion,
     'latestVersion': latestVersion,
+    'packageFormat': packageFormat.name,
     'apkUrls': jsonEncode(stringMapListTo2DList(apkUrls)),
     'otherAssetUrls': jsonEncode(stringMapListTo2DList(otherAssetUrls)),
     'preferredApkIndex': preferredApkIndex,

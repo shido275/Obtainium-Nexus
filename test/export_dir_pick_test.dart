@@ -1,9 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() => NexusPlatform.debugOsOverride = NexusOs.android);
+  tearDown(() => NexusPlatform.debugOsOverride = null);
+
   const documentFileChannel = MethodChannel(
     'io.alexrintt.plugins/sharedstorage/documentfile',
   );

@@ -12,6 +12,8 @@ import 'package:obtainium/components/app_detail_widgets.dart';
 import 'package:obtainium/components/auto_disabled_setting_notice.dart';
 import 'package:obtainium/theme.dart';
 import 'package:obtainium/models/version_plan.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:obtainium/nexus/platform/platform_services.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/utils/format_utils.dart';
 import 'package:obtainium/providers/notifications_provider.dart';
@@ -97,9 +99,9 @@ class _AppPageState extends State<AppPage> {
         ? app.app.preferredApkIndex
         : 0;
     final List<String> urls = app.app.apkUrls.isNotEmpty
-        ? splitMultiApkUrl(
-            app.app.apkUrls[apkIndex].value,
-          ).where((u) => u.isNotEmpty && u != 'placeholder').toList()
+        ? splitMultiApkUrl(app.app.apkUrls[apkIndex].value)
+              .where((u) => u.isNotEmpty && u != 'placeholder')
+              .toList()
         : const [];
     if (urls.isEmpty) {
       // Track-only sources resolve the size during update checks.
@@ -453,6 +455,17 @@ class _AppPageState extends State<AppPage> {
     if (app == null) {
       return const Center(child: CircularProgressIndicator());
     }
+    if (!NexusPlatform.supportsInAppWebView) {
+      return Center(
+        child: FilledButton.icon(
+          onPressed: () => unawaited(
+            PlatformServices.systemIntegration.openUrl(Uri.parse(app.app.url)),
+          ),
+          icon: const Icon(Icons.open_in_new),
+          label: Text(tr('openAppWebpage')),
+        ),
+      );
+    }
     if (_webViewError != null) {
       return Center(
         child: Padding(
@@ -540,9 +553,8 @@ class _AppPageState extends State<AppPage> {
             Builder(
               builder: (context) => Text(
                 formatBytes(_probedDownloadSize!),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: DefaultTextStyle.of(context).style.color,
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: DefaultTextStyle.of(context).style.color),
               ),
             ),
         ],
@@ -585,7 +597,9 @@ class _AppPageState extends State<AppPage> {
           icon: const Icon(Icons.settings),
           tooltip: tr('settings'),
         ),
-      if (app != null && showAppWebpageFinal)
+      if (app != null &&
+          showAppWebpageFinal &&
+          NexusPlatform.supportsInAppWebView)
         IconButton(
           onPressed: () async {
             updateAppIcon();
@@ -600,6 +614,14 @@ class _AppPageState extends State<AppPage> {
           },
           icon: const Icon(Icons.more_horiz),
           tooltip: tr('more'),
+        ),
+      if (app != null && !NexusPlatform.supportsInAppWebView)
+        IconButton(
+          onPressed: () => unawaited(
+            PlatformServices.systemIntegration.openUrl(Uri.parse(app.app.url)),
+          ),
+          tooltip: tr('openAppWebpage'),
+          icon: const Icon(Icons.public),
         ),
       if (app?.app.releaseUrl?.isNotEmpty == true)
         IconButton(
@@ -1033,9 +1055,8 @@ class _AppPageState extends State<AppPage> {
       padding: const EdgeInsets.only(bottom: 4),
       child: Text(
         text,
-        style: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: cs.onSurfaceVariant),
       ),
     );
   }
@@ -1290,10 +1311,11 @@ class _AppPageState extends State<AppPage> {
     final appsProvider = context.read<AppsProvider>();
     final settingsProvider = context.watch<SettingsProvider>();
     final showAppWebpageFinal =
-        (settingsProvider.showAppWebpage &&
-            !widget.showOppositeOfPreferredView) ||
-        (!settingsProvider.showAppWebpage &&
-            widget.showOppositeOfPreferredView);
+        NexusPlatform.supportsInAppWebView &&
+        ((settingsProvider.showAppWebpage &&
+                !widget.showOppositeOfPreferredView) ||
+            (!settingsProvider.showAppWebpage &&
+                widget.showOppositeOfPreferredView));
     final bool areDownloadsRunning = context.select<AppsProvider, bool>(
       (p) => p.areDownloadsRunning(),
     );

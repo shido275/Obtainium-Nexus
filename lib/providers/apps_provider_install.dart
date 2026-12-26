@@ -19,6 +19,9 @@ import 'package:obtainium/installers/root_installer.dart';
 import 'package:obtainium/installers/shizuku_installer.dart';
 import 'package:obtainium/installers/stock_installer.dart';
 import 'package:obtainium/installers/install_utils.dart';
+import 'package:obtainium/main.dart' show appNavigatorKey;
+import 'package:obtainium/nexus/install/desktop_install_flow.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/providers/external_install_bridge.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
@@ -329,7 +332,7 @@ extension AppsProviderInstall on AppsProvider {
           originalAssetName.endsWith('.tar.bz2') ||
           originalAssetName.endsWith('.tar.xz');
       Directory? apkDir;
-      if (isAPK && !multipleApks) {
+      if (isAPK && !multipleApks && NexusPlatform.isAndroid) {
         newInfo = await packageManager.getPackageArchiveInfo(
           archiveFilePath: downloadedFile.path,
         );
@@ -437,36 +440,41 @@ extension AppsProviderInstall on AppsProvider {
           throw NoAPKError();
         }
 
-        for (var i = 0; i < apks.length; i++) {
-          try {
-            newInfo = await packageManager.getPackageArchiveInfo(
-              archiveFilePath: apks[i].path,
-            );
-            if (newInfo != null) {
-              break;
-            }
-          } catch (e) {
-            if (i == apks.length - 1) {
-              rethrow;
+        if (NexusPlatform.isAndroid) {
+          for (var i = 0; i < apks.length; i++) {
+            try {
+              newInfo = await packageManager.getPackageArchiveInfo(
+                archiveFilePath: apks[i].path,
+              );
+              if (newInfo != null) {
+                break;
+              }
+            } catch (e) {
+              if (i == apks.length - 1) {
+                rethrow;
+              }
             }
           }
         }
       }
-      if (newInfo == null) {
+      if (NexusPlatform.isAndroid && newInfo == null) {
         unawaited(downloadedFile.delete());
         if (apkDir != null && apkDir.existsSync()) {
           apkDir.deleteSync(recursive: true);
         }
         throw ObtainiumError(tr('couldNotGetIdFromApk'))..url = app.url;
       }
-      final (renamedFile, resolvedApp) = await handleAPKIDChange(
-        app,
-        newInfo,
-        downloadedFile,
-        downloadUrl,
-      );
-      downloadedFile = renamedFile;
-      final String resolvedAppId = resolvedApp.id;
+      var resolvedAppId = app.id;
+      if (NexusPlatform.isAndroid) {
+        final (renamedFile, resolvedApp) = await handleAPKIDChange(
+          app,
+          newInfo!,
+          downloadedFile,
+          downloadUrl,
+        );
+        downloadedFile = renamedFile;
+        resolvedAppId = resolvedApp.id;
+      }
       // Delete older versions of the file if any (keyed to the resolved id,
       // since the id may have changed from a placeholder to the real package).
       for (var file in downloadedFile.parent.listSync()) {
@@ -512,6 +520,7 @@ extension AppsProviderInstall on AppsProvider {
   /// device/app capability (single APK plus the active installer's own rules).
   /// Independent of the background-update setting.
   Future<bool> canInstallSilently(App app) async {
+    if (!NexusPlatform.isAndroid) return false;
     if (app.apkUrls.length > 1) {
       AppLogger.info(
         'App will not be installed silently: multiple APK URLs require manual selection: ${app.id}',
@@ -527,6 +536,7 @@ extension AppsProviderInstall on AppsProvider {
   /// background-update policy (global toggle + per-app exemption) on top of
   /// [canInstallSilently]. Foreground installs must not use this.
   Future<bool> canInstallSilentlyInBackground(App app) async {
+    if (!NexusPlatform.isAndroid) return false;
     if (!settingsProvider.enableBackgroundUpdates) {
       AppLogger.info(
         'App will not be installed in the background: background updates are disabled: ${app.id}',
@@ -628,10 +638,32 @@ extension AppsProviderInstall on AppsProvider {
   }
 
   Future<void> unzipFile(String filePath, String destinationPath) async {
-    await ZipFile.extractToDirectory(
-      zipFile: File(filePath),
-      destinationDir: Directory(destinationPath),
-    );
+    if (NexusPlatform.isAndroid) {
+      await ZipFile.extractToDirectory(
+        zipFile: File(filePath),
+        destinationDir: Directory(destinationPath),
+      );
+      return;
+    }
+    final bytes = await File(filePath).readAsBytes();
+    final zipArchive = archive.ZipDecoder().decodeBytes(bytes);
+    final destDir = Directory(destinationPath);
+    if (!destDir.existsSync()) destDir.createSync(recursive: true);
+    final destRoot = Uri.file(destDir.absolute.path)
+        .normalizePath()
+        .toFilePath();
+    for (final entry in zipArchive) {
+      if (!entry.isFile) continue;
+      final outPath = Uri.file('$destRoot/${entry.name}')
+          .normalizePath()
+          .toFilePath();
+      if (outPath != destRoot && !outPath.startsWith('$destRoot/')) {
+        throw ObtainiumError(tr('invalidArchive'));
+      }
+      final outFile = File(outPath);
+      outFile.parent.createSync(recursive: true);
+      outFile.writeAsBytesSync(entry.content);
+    }
   }
 
   Future<void> extractTarballFile(
@@ -666,15 +698,15 @@ extension AppsProviderInstall on AppsProvider {
     if (!destDir.existsSync()) {
       destDir.createSync(recursive: true);
     }
-    final destRoot = Uri.file(
-      destDir.absolute.path,
-    ).normalizePath().toFilePath();
+    final destRoot = Uri.file(destDir.absolute.path)
+        .normalizePath()
+        .toFilePath();
     for (final file in tarArchive.files) {
       if (!file.isFile) continue;
       // Reject entries whose path would escape the destination directory.
-      final outPath = Uri.file(
-        '$destRoot/${file.name}',
-      ).normalizePath().toFilePath();
+      final outPath = Uri.file('$destRoot/${file.name}')
+          .normalizePath()
+          .toFilePath();
       if (outPath != destRoot && !outPath.startsWith('$destRoot/')) {
         throw ObtainiumError(tr('invalidArchive'));
       }
@@ -690,6 +722,25 @@ extension AppsProviderInstall on AppsProvider {
     bool needsBGWorkaround = false,
     Map<String, dynamic> installOptions = const {},
   }) async {
+    if (!NexusPlatform.isAndroid) {
+      final apks = dir.extracted
+          .listSync(recursive: true, followLinks: false)
+          .whereType<File>()
+          .where(
+            (f) =>
+                f.path.toLowerCase().endsWith('.apk') &&
+                !f.path.toLowerCase().endsWith('.obb'),
+          )
+          .toList();
+      if (apks.length == 1) {
+        return installApk(
+          DownloadedApk(dir.appId, apks.single),
+          firstTimeWithContext,
+          installOptions: installOptions,
+        );
+      }
+      throw ObtainiumError(tr('desktopInstallNotSupported'));
+    }
     // Try installing all APKs; succeed if at least one installed.
     var somethingInstalled = false;
     final installer = getInstaller(apps[dir.appId]?.app);
@@ -790,6 +841,13 @@ extension AppsProviderInstall on AppsProvider {
     Map<String, dynamic> installOptions = const {},
     List<DownloadedApk> additionalAPKs = const [],
   }) async {
+    if (!NexusPlatform.isAndroid) {
+      return _installDownloadedApkOffAndroid(
+        file,
+        firstTimeWithContext,
+        additionalAPKs: additionalAPKs,
+      );
+    }
     if (firstTimeWithContext != null) {
       await _shareForVerification(file, firstTimeWithContext);
     }
@@ -885,6 +943,44 @@ extension AppsProviderInstall on AppsProvider {
     return installed;
   }
 
+  Future<bool> _installDownloadedApkOffAndroid(
+    DownloadedApk file,
+    BuildContext? context, {
+    List<DownloadedApk> additionalAPKs = const [],
+  }) async {
+    if (!NexusPlatform.usesDesktopNativeInstallHandoff) {
+      throw ObtainiumError(tr('desktopInstallNotSupported'));
+    }
+    if (!file.file.existsSync() || file.file.lengthSync() == 0) {
+      throw ObtainiumError(tr('badDownload'))..url = apps[file.appId]?.app.url;
+    }
+    final installContext = context?.mounted == true
+        ? context
+        : appNavigatorKey.currentContext;
+    final installed = await installDownloadedFileOnDesktop(
+      file: file.file,
+      context: installContext,
+    );
+    if (!installed) return false;
+    final appEntry = apps[file.appId];
+    if (appEntry != null) {
+      appEntry.app = appEntry.app.copyWith(
+        installedVersion: appEntry.app.latestVersion,
+      );
+      await saveApps([appEntry.app]);
+    }
+    try {
+      if (file.file.existsSync()) await file.file.delete();
+      for (final extra in additionalAPKs) {
+        if (extra.file.existsSync()) await extra.file.delete();
+      }
+    } catch (e) {
+      AppLogger.info('Failed to delete downloaded file after install: $e');
+    }
+    if (!isBg) settingsProvider.heavyImpact();
+    return true;
+  }
+
   /// Installs via [installer] while racing its result against polling for the
   /// package to land; the first conclusive outcome wins, and the overall wait
   /// is capped, so a lost install result can never stall the install chain
@@ -939,10 +1035,8 @@ extension AppsProviderInstall on AppsProvider {
       }),
     );
     try {
-      return await Future.any([
-        intentCompleter.future,
-        pollCompleter.future,
-      ]).timeout(_installConfirmTimeout);
+      return await Future.any([intentCompleter.future, pollCompleter.future])
+          .timeout(_installConfirmTimeout);
     } on TimeoutException {
       AppLogger.warn(
         'Install confirmation timed out for $appId after $_installConfirmTimeout.',
@@ -1019,9 +1113,8 @@ extension AppsProviderInstall on AppsProvider {
         final obbFileName = file.path.split('/').last;
         final obbDestPath =
             '${await getStorageRootPath()}/Android/obb/$appId/$obbFileName';
-        await Directory(
-          '${await getStorageRootPath()}/Android/obb/$appId',
-        ).create(recursive: true);
+        await Directory('${await getStorageRootPath()}/Android/obb/$appId')
+            .create(recursive: true);
         await file.copy(obbDestPath);
         AppLogger.info(
           'Copied OBB file $obbFileName for $appId via direct file access',
@@ -1043,6 +1136,10 @@ extension AppsProviderInstall on AppsProvider {
   }
 
   Future<void> uninstallApp(String appId) async {
+    if (!NexusPlatform.isAndroid) {
+      AppLogger.info('Uninstall requested off Android for $appId; ignored');
+      return;
+    }
     final intent = AndroidIntent(
       action: 'android.intent.action.DELETE',
       data: 'package:$appId',
@@ -1214,7 +1311,9 @@ extension AppsProviderInstall on AppsProvider {
     NotificationsProvider? notificationsProvider,
   ) async {
     try {
-      await getInstaller(apps[res.id]?.app).ensurePermission();
+      if (NexusPlatform.isAndroid) {
+        await getInstaller(apps[res.id]?.app).ensurePermission();
+      }
       final BuildContext? installContext = context?.mounted == true
           ? context
           : null;
@@ -1623,40 +1722,44 @@ extension AppsProviderInstall on AppsProvider {
     // Nothing to install (e.g. the download was cancelled): skip silently.
     if (downloadedFile == null && downloadedDir == null) return;
     appEntry.installedInfo = await getInstalledInfo(id);
-    // Verify the signing certificate(s) before any install attempt so a
-    // mismatched or unverifiable APK never reaches the installer (#2922).
-    final apkSigningInfo = downloadedFile != null
-        ? await apkSigningCertInfo(downloadedFile.file.path)
-        : await apkFilesSigningCertInfo(
-            downloadedDir!.extracted
-                .listSync(recursive: true, followLinks: false)
-                .whereType<File>()
-                .where((f) => f.path.toLowerCase().endsWith('.apk'))
-                .map((f) => f.path),
-          );
-    try {
-      final verificationContext = context != null && context.mounted
-          ? context
-          : null;
-      await _verifyDownloadedApkSignatures(
-        appEntry,
-        apkSigningInfo,
-        // ignore: use_build_context_synchronously
-        verificationContext,
-      );
-    } on SigningCertMismatchError {
-      // A blocked APK is useless; remove it so it isn't retried or reused.
+    if (NexusPlatform.isAndroid) {
+      // Verify the signing certificate(s) before any install attempt so a
+      // mismatched or unverifiable APK never reaches the installer (#2922).
+      final apkSigningInfo = downloadedFile != null
+          ? await apkSigningCertInfo(downloadedFile.file.path)
+          : await apkFilesSigningCertInfo(
+              downloadedDir!.extracted
+                  .listSync(recursive: true, followLinks: false)
+                  .whereType<File>()
+                  .where((f) => f.path.toLowerCase().endsWith('.apk'))
+                  .map((f) => f.path),
+            );
       try {
-        if (downloadedFile != null) {
-          downloadedFile.file.deleteSync();
-        } else {
-          downloadedDir!.extracted.deleteSync(recursive: true);
-          downloadedDir.file.deleteSync();
+        final verificationContext = context != null && context.mounted
+            ? context
+            : null;
+        await _verifyDownloadedApkSignatures(
+          appEntry,
+          apkSigningInfo,
+          // ignore: use_build_context_synchronously
+          verificationContext,
+        );
+      } on SigningCertMismatchError {
+        // A blocked APK is useless; remove it so it isn't retried or reused.
+        try {
+          if (downloadedFile != null) {
+            downloadedFile.file.deleteSync();
+          } else {
+            downloadedDir!.extracted.deleteSync(recursive: true);
+            downloadedDir.file.deleteSync();
+          }
+        } catch (e) {
+          AppLogger.warn(
+            'Failed to delete blocked APK for $id: ${e.toString()}',
+          );
         }
-      } catch (e) {
-        AppLogger.warn('Failed to delete blocked APK for $id: ${e.toString()}');
+        rethrow;
       }
-      rethrow;
     }
     // Installation has actually begun: use -1 (installing) so the UI shows an
     // indeterminate "Installing" indicator rather than a frozen percentage.
@@ -1667,7 +1770,9 @@ extension AppsProviderInstall on AppsProvider {
       final contextIfNewInstall = appEntry.installedInfo == null
           ? context
           : null;
-      final String installerModeKey = getInstaller(appEntry.app).modeKey;
+      final String installerModeKey = NexusPlatform.isAndroid
+          ? getInstaller(appEntry.app).modeKey
+          : 'desktop';
       // Only the stock session-based installer needs the background-completion
       // workaround (its install await never returns in the background).
       final bool needBGWorkaround =
@@ -1798,7 +1903,8 @@ extension AppsProviderInstall on AppsProvider {
       final installer = getInstaller(apps[id]!.app);
       // Only the stock installer surfaces a system install prompt that pulls the
       // user away; wait for them to return before proceeding.
-      if (!willBeSilent &&
+      if (NexusPlatform.isAndroid &&
+          !willBeSilent &&
           context != null &&
           context.mounted &&
           installer.modeKey == 'stock') {

@@ -15,6 +15,7 @@ import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/installers/root_installer.dart';
 import 'package:obtainium/installers/shizuku_installer.dart';
 import 'package:obtainium/main.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/pages/import_export.dart';
 import 'package:obtainium/pages/pinned_certificates.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -95,6 +96,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> initAndroidSdk() async {
+    if (!NexusPlatform.isAndroid) return;
     try {
       final info = await DeviceInfoPlugin().androidInfo;
       androidSdkInt = info.version.sdkInt;
@@ -127,7 +129,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return picked != null;
     }
     final Map<ColorSwatch<Object>, String> colorsNameMap =
-        <ColorSwatch<Object>, String>{obtainiumSwatch: 'Obtainium'};
+        <ColorSwatch<Object>, String>{obtainiumSwatch: 'Obtainium Nexus'};
     return ColorPicker(
       color: settingsProvider.themeColor,
       onColorChanged: (Color color) {
@@ -291,7 +293,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     final bool showBgSection =
         settingsProvider.updateInterval > 0 &&
-        (sdk >= 30 || settingsProvider.useShizuku);
+        (!NexusPlatform.isAndroid || sdk >= 30 || settingsProvider.useShizuku);
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -602,17 +604,18 @@ class _SettingsPageState extends State<SettingsPage> {
         child: _UpdateIntervalSliderTile(),
       ),
       if (showBgSection) ...[
-        ToggleTile(
-          label: tr('enableBackgroundSilentInstalls'),
-          value: settingsProvider.enableBackgroundUpdates,
-          onChanged: (value) =>
-              settingsProvider.enableBackgroundUpdates = value,
-          helpWidgets: [
-            Text(tr('backgroundUpdateReqsExplanation')),
-            const SizedBox(height: AppSpacings.elementGap),
-            Text(tr('backgroundUpdateLimitsExplanation')),
-          ],
-        ),
+        if (NexusPlatform.isAndroid)
+          ToggleTile(
+            label: tr('enableBackgroundSilentInstalls'),
+            value: settingsProvider.enableBackgroundUpdates,
+            onChanged: (value) =>
+                settingsProvider.enableBackgroundUpdates = value,
+            helpWidgets: [
+              Text(tr('backgroundUpdateReqsExplanation')),
+              const SizedBox(height: AppSpacings.elementGap),
+              Text(tr('backgroundUpdateLimitsExplanation')),
+            ],
+          ),
         if (settingsProvider.updateInterval != 0) ...[
           _fieldTile(
             context,
@@ -699,33 +702,34 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
-      ToggleTile(
-        label: tr('androidCertStore'),
-        value: certStoreEnabled,
-        onChanged: certStoreBlocked
-            ? null
-            : (value) => settingsProvider.useAndroidCertStore = value,
-        subtitle: Text(
-          tr(
-            certStoreBlocked
-                ? 'androidCertStoreUnavailable'
-                : certStoreEnabled
-                ? 'enabled'
-                : 'disabled',
-          ),
-        ),
-        helpWidgets: [
-          Text(tr('androidCertStoreHelp')),
-          if (certStoreBlocked) ...[
-            const SizedBox(height: AppSpacings.elementGap),
-            Text(tr('androidCertStoreUnavailableHelp')),
-            TextButton(
-              onPressed: () => unawaited(openAppSettings()),
-              child: Text(tr('openAppSettings')),
+      if (NexusPlatform.isAndroid)
+        ToggleTile(
+          label: tr('androidCertStore'),
+          value: certStoreEnabled,
+          onChanged: certStoreBlocked
+              ? null
+              : (value) => settingsProvider.useAndroidCertStore = value,
+          subtitle: Text(
+            tr(
+              certStoreBlocked
+                  ? 'androidCertStoreUnavailable'
+                  : certStoreEnabled
+                  ? 'enabled'
+                  : 'disabled',
             ),
+          ),
+          helpWidgets: [
+            Text(tr('androidCertStoreHelp')),
+            if (certStoreBlocked) ...[
+              const SizedBox(height: AppSpacings.elementGap),
+              Text(tr('androidCertStoreUnavailableHelp')),
+              TextButton(
+                onPressed: () => unawaited(openAppSettings()),
+                child: Text(tr('openAppSettings')),
+              ),
+            ],
           ],
-        ],
-      ),
+        ),
       ToggleTile(
         label: tr('checkOnStart'),
         value: settingsProvider.checkOnStart,
@@ -755,12 +759,14 @@ class _SettingsPageState extends State<SettingsPage> {
         onChanged: (value) =>
             settingsProvider.onlyCheckInstalledOrTrackOnlyApps = value,
       ),
-      ToggleTile(
-        label: tr('checkSystemDisabledApps'),
-        value: settingsProvider.checkSystemDisabledApps,
-        onChanged: (value) => settingsProvider.checkSystemDisabledApps = value,
-        helpWidgets: [Text(tr('checkSystemDisabledAppsHelp'))],
-      ),
+      if (NexusPlatform.isAndroid)
+        ToggleTile(
+          label: tr('checkSystemDisabledApps'),
+          value: settingsProvider.checkSystemDisabledApps,
+          onChanged: (value) =>
+              settingsProvider.checkSystemDisabledApps = value,
+          helpWidgets: [Text(tr('checkSystemDisabledAppsHelp'))],
+        ),
       SectionHeader(
         tr('filteringAndVersions'),
         padding: _settingsSectionPadding,
@@ -846,126 +852,132 @@ class _SettingsPageState extends State<SettingsPage> {
         value: settingsProvider.parallelDownloads,
         onChanged: (value) => settingsProvider.parallelDownloads = value,
       ),
-      ToggleTile(
-        label: tr('verifySigningCertHashes'),
-        value: settingsProvider.verifySigningCertHashes,
-        onChanged: (value) => settingsProvider.verifySigningCertHashes = value,
-        helpWidgets: [Text(tr('verifySigningCertHashesHelp'))],
-      ),
-      _fieldTile(
-        context,
-        TvDropdownMenu<String>(
-          expandedInsets: EdgeInsets.zero,
-          label: Text(tr('installMethod')),
-          initialSelection: settingsProvider.installerMode,
-          dropdownMenuEntries: [
-            DropdownMenuEntry(
-              value: InstallerMode.system.name,
-              label: tr('installMethodSystem'),
-            ),
-            DropdownMenuEntry(
-              value: InstallerMode.shizuku.name,
-              label: tr('installMethodShizuku'),
-            ),
-            DropdownMenuEntry(
-              value: InstallerMode.external.name,
-              label: tr('installMethodExternal'),
-            ),
-            DropdownMenuEntry(
-              value: InstallerMode.root.name,
-              label: tr('installMethodRoot'),
-            ),
-          ],
-          onSelected: (value) {
-            if (value != null) {
-              handleInstallerModeChange(
-                settingsProvider,
-                value,
-                _installerCheckSeq,
-              );
-            }
-          },
+      if (NexusPlatform.isAndroid) ...[
+        ToggleTile(
+          label: tr('verifySigningCertHashes'),
+          value: settingsProvider.verifySigningCertHashes,
+          onChanged: (value) =>
+              settingsProvider.verifySigningCertHashes = value,
+          helpWidgets: [Text(tr('verifySigningCertHashesHelp'))],
         ),
-      ),
-      if (settingsProvider.installerMode == InstallerMode.shizuku.name)
         _fieldTile(
           context,
           TvDropdownMenu<String>(
             expandedInsets: EdgeInsets.zero,
-            label: Text(tr('shizukuBackend')),
-            initialSelection: settingsProvider.shizukuInstallerMode,
+            label: Text(tr('installMethod')),
+            initialSelection: settingsProvider.installerMode,
             dropdownMenuEntries: [
-              DropdownMenuEntry(value: 'auto', label: tr('shizukuBackendAuto')),
               DropdownMenuEntry(
-                value: 'shizuku',
-                label: tr('shizukuBackendShizuku'),
+                value: InstallerMode.system.name,
+                label: tr('installMethodSystem'),
               ),
               DropdownMenuEntry(
-                value: 'dhizuku',
-                label: tr('shizukuBackendDhizuku'),
+                value: InstallerMode.shizuku.name,
+                label: tr('installMethodShizuku'),
+              ),
+              DropdownMenuEntry(
+                value: InstallerMode.external.name,
+                label: tr('installMethodExternal'),
+              ),
+              DropdownMenuEntry(
+                value: InstallerMode.root.name,
+                label: tr('installMethodRoot'),
               ),
             ],
             onSelected: (value) {
               if (value != null) {
-                settingsProvider.shizukuInstallerMode = value;
-                settingsProvider.selectionClick();
+                handleInstallerModeChange(
+                  settingsProvider,
+                  value,
+                  _installerCheckSeq,
+                );
               }
             },
           ),
         ),
-      if (settingsProvider.installerMode == InstallerMode.shizuku.name ||
-          settingsProvider.installerMode == InstallerMode.root.name)
-        ToggleTile(
-          label: tr('shizukuPretendToBeGooglePlay'),
-          value: settingsProvider.shizukuPretendToBeGooglePlay,
-          onChanged: (value) =>
-              settingsProvider.shizukuPretendToBeGooglePlay = value,
-        ),
-      if (settingsProvider.installerMode == InstallerMode.external.name)
-        const CardTile(child: _ExternalInstallerTile()),
-      _fieldTile(
-        context,
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TvDropdownMenu<VerificationShareMode>(
+        if (settingsProvider.installerMode == InstallerMode.shizuku.name)
+          _fieldTile(
+            context,
+            TvDropdownMenu<String>(
               expandedInsets: EdgeInsets.zero,
-              label: Text(tr('shareForVerification')),
-              initialSelection: settingsProvider.verificationShareMode,
+              label: Text(tr('shizukuBackend')),
+              initialSelection: settingsProvider.shizukuInstallerMode,
               dropdownMenuEntries: [
                 DropdownMenuEntry(
-                  value: VerificationShareMode.verifiedApps,
-                  label: tr('shareForVerificationVerifiedApps'),
+                  value: 'auto',
+                  label: tr('shizukuBackendAuto'),
                 ),
                 DropdownMenuEntry(
-                  value: VerificationShareMode.anyApp,
-                  label: tr('shareForVerificationAnyApp'),
+                  value: 'shizuku',
+                  label: tr('shizukuBackendShizuku'),
                 ),
                 DropdownMenuEntry(
-                  value: VerificationShareMode.none,
-                  label: tr('none'),
+                  value: 'dhizuku',
+                  label: tr('shizukuBackendDhizuku'),
                 ),
               ],
               onSelected: (value) {
                 if (value != null) {
-                  settingsProvider.verificationShareMode = value;
+                  settingsProvider.shizukuInstallerMode = value;
+                  settingsProvider.selectionClick();
                 }
               },
             ),
-            Padding(
-              padding: AppPaddings.rowHorizontal.copyWith(
-                top: AppSpacings.xs,
-                bottom: AppSpacings.sm,
+          ),
+        if (settingsProvider.installerMode == InstallerMode.shizuku.name ||
+            settingsProvider.installerMode == InstallerMode.root.name)
+          ToggleTile(
+            label: tr('shizukuPretendToBeGooglePlay'),
+            value: settingsProvider.shizukuPretendToBeGooglePlay,
+            onChanged: (value) =>
+                settingsProvider.shizukuPretendToBeGooglePlay = value,
+          ),
+        if (settingsProvider.installerMode == InstallerMode.external.name)
+          const CardTile(child: _ExternalInstallerTile()),
+        _fieldTile(
+          context,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TvDropdownMenu<VerificationShareMode>(
+                expandedInsets: EdgeInsets.zero,
+                label: Text(tr('shareForVerification')),
+                initialSelection: settingsProvider.verificationShareMode,
+                dropdownMenuEntries: [
+                  DropdownMenuEntry(
+                    value: VerificationShareMode.verifiedApps,
+                    label: tr('shareForVerificationVerifiedApps'),
+                  ),
+                  DropdownMenuEntry(
+                    value: VerificationShareMode.anyApp,
+                    label: tr('shareForVerificationAnyApp'),
+                  ),
+                  DropdownMenuEntry(
+                    value: VerificationShareMode.none,
+                    label: tr('none'),
+                  ),
+                ],
+                onSelected: (value) {
+                  if (value != null) {
+                    settingsProvider.verificationShareMode = value;
+                  }
+                },
               ),
-              child: LinkText(
-                text: tr('about'),
-                url: 'https://github.com/privacyguides/verified-apps-android',
-                style: Theme.of(context).textTheme.bodySmall,
+              Padding(
+                padding: AppPaddings.rowHorizontal.copyWith(
+                  top: AppSpacings.xs,
+                  bottom: AppSpacings.sm,
+                ),
+                child: LinkText(
+                  text: tr('about'),
+                  url: 'https://github.com/privacyguides/verified-apps-android',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+      ],
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1073,7 +1085,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
       ),
-      if (settingsProvider.theme == ThemeSettings.system &&
+      if (NexusPlatform.isAndroid &&
+          settingsProvider.theme == ThemeSettings.system &&
           (androidSdkInt ?? 30) < 29)
         _caption(context, tr('followSystemThemeExplanation')),
       if (settingsProvider.theme != ThemeSettings.light)
@@ -1126,22 +1139,27 @@ class _SettingsPageState extends State<SettingsPage> {
       orderControl,
       SectionHeader(tr('languageAndText'), padding: _settingsSectionPadding),
       _fieldTile(context, const _LocaleDropdown()),
-      if (sdk >= 29)
+      if (!NexusPlatform.isAndroid || sdk >= 29)
         _fieldTile(
           context,
           TvDropdownMenu<AppFont>(
             expandedInsets: EdgeInsets.zero,
             label: Text(tr('appFont')),
-            initialSelection: settingsProvider.appFont,
+            initialSelection:
+                settingsProvider.appFont == AppFont.detectedSystem &&
+                    !NexusPlatform.isAndroid
+                ? AppFont.montserrat
+                : settingsProvider.appFont,
             dropdownMenuEntries: [
               DropdownMenuEntry(
                 value: AppFont.montserrat,
                 label: tr('fontMontserrat'),
               ),
-              DropdownMenuEntry(
-                value: AppFont.detectedSystem,
-                label: tr('fontDetectedSystem'),
-              ),
+              if (NexusPlatform.isAndroid)
+                DropdownMenuEntry(
+                  value: AppFont.detectedSystem,
+                  label: tr('fontDetectedSystem'),
+                ),
               DropdownMenuEntry(
                 value: AppFont.flutterDefault,
                 label: tr('fontFlutterDefault'),
@@ -1168,11 +1186,12 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       SectionHeader(tr('appBehavior'), padding: _settingsSectionPadding),
-      ToggleTile(
-        label: tr('showWebInAppView'),
-        value: settingsProvider.showAppWebpage,
-        onChanged: (value) => settingsProvider.showAppWebpage = value,
-      ),
+      if (NexusPlatform.supportsInAppWebView)
+        ToggleTile(
+          label: tr('showWebInAppView'),
+          value: settingsProvider.showAppWebpage,
+          onChanged: (value) => settingsProvider.showAppWebpage = value,
+        ),
       ToggleTile(
         label: tr('pinUpdates'),
         value: settingsProvider.pinUpdates,

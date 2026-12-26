@@ -68,7 +68,7 @@ Future<void> launchApp(
 }) async {
   saveErrorWidgetBuilder();
   await seedPrefs(overrides: prefs);
-  app.main();
+  app.main(const []);
   await tester.pump();
   await pumpFor(tester, const Duration(seconds: 3));
 }

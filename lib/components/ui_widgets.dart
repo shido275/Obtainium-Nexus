@@ -401,7 +401,7 @@ class AppIcon extends StatelessWidget {
 /// Wrapping the visual [InkWell] in a container semantics node with
 /// `excludeSemantics` prevents TalkBack from stopping on a second, unlabeled
 /// node at the same bounds. Callers pass an action-oriented label such as
-/// "Open Obtainium" rather than only the app name.
+/// "Open Obtainium Nexus" rather than only the app name.
 class AppIconAction extends StatelessWidget {
   final Widget child;
   final String semanticLabel;

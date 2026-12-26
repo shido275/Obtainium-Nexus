@@ -810,5 +810,15 @@
     "versionReconcileSummaryReleaseDate": "La concordance n'est pas utilisée lorsque la version provient de la date de publication.",
     "versionReconcileSummaryPseudo": "La concordance n'est pas utilisée avec les pseudo-versions.",
     "versionReconcileSummaryTrackOnly": "La concordance n'est pas utilisée pour les applications en suivi uniquement.",
-    "theReleaseTag": "le tag de version"
+    "theReleaseTag": "le tag de version",
+    "desktopInstallNotSupported": "Installing is not supported on this platform yet.",
+    "desktopInstallNeedsUi": "Open Obtainium Nexus and start the install again to confirm it.",
+    "desktopInstallConfirmTitle": "Confirm install",
+    "desktopHandoffFailed": "Could not start the installer: {}",
+    "installViaAdbTitle": "Install on Android device",
+    "installViaAdbBody": "Choose the Android device that receives the downloaded APK.",
+    "noAdbDevices": "No Android device found. Connect a device with USB debugging enabled, then try again.",
+    "openContainingFolder": "Open containing folder",
+    "adbInstallFailed": "ADB install failed: {}",
+    "openAppWebpage": "Open app webpage"
 }

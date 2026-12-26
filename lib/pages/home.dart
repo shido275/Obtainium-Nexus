@@ -8,6 +8,8 @@ import 'package:obtainium/components/dcl_warning_dialog.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/ui_widgets.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:obtainium/nexus/platform/single_instance.dart';
 import 'package:obtainium/pages/app.dart';
 import 'package:obtainium/pages/apps.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -16,6 +18,7 @@ import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
 import 'package:obtainium/theme.dart';
 import 'package:obtainium/utils/nav_helper.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
@@ -33,6 +36,8 @@ class _HomePageState extends State<HomePage> {
 
   late AppLinks _appLinks;
   StreamSubscription<Uri>? _linkSubscription;
+  StreamSubscription<String>? _commandSubscription;
+  Future<void> Function(Uri uri)? _interpretLink;
 
   bool _providersInitialized = false;
 
@@ -59,6 +64,19 @@ class _HomePageState extends State<HomePage> {
       await showWelcomeDialogs();
       if (!mounted) return;
       unawaited(initDeepLinks());
+      if (NexusPlatform.isDesktop) {
+        _commandSubscription = SingleInstance.defaultInstance.commands.listen((
+          message,
+        ) {
+          for (final part in message.split('\n')) {
+            final uri = Uri.tryParse(part.trim());
+            if (uri == null) continue;
+            if (uri.scheme == 'obtainiumnexus' || uri.scheme == 'obtainium') {
+              unawaited(_interpretLink?.call(uri) ?? Future.value());
+            }
+          }
+        });
+      }
     });
   }
 
@@ -113,8 +131,8 @@ class _HomePageState extends State<HomePage> {
           children: [
             Text(tr('documentationLinksNote')),
             const LinkText(
-              text: 'https://github.com/ImranR98/Obtainium/blob/main/README.md',
-              url: 'https://github.com/ImranR98/Obtainium/blob/main/README.md',
+              text: 'https://github.com/shido275/Obtainium-Nexus/blob/main/README.md',
+              url: 'https://github.com/shido275/Obtainium-Nexus/blob/main/README.md',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
           ],
@@ -346,6 +364,7 @@ class _HomePageState extends State<HomePage> {
       }
     }
 
+    _interpretLink = interpretLink;
     final initialLink = await _appLinks.getInitialLink();
     if (initialLink != null) {
       await interpretLink(initialLink);
@@ -367,6 +386,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _linkSubscription?.cancel();
+    _commandSubscription?.cancel();
     super.dispose();
   }
 
@@ -404,6 +424,15 @@ class _HomePageState extends State<HomePage> {
     void onAddPressed() {
       settingsProvider.selectionClick();
       pushAddApp();
+    }
+
+    void onRefreshPressed() {
+      settingsProvider.selectionClick();
+      appsPageKey.currentState?.refreshIndicatorKey.currentState?.show();
+    }
+
+    void onSearchPressed() {
+      appsPageKey.currentState?.searchFocusNode.requestFocus();
     }
 
     void onActionsPressed() {
@@ -468,7 +497,80 @@ class _HomePageState extends State<HomePage> {
       content = appsPage;
     }
 
-    return PopScope(
+    Widget body = useTwoPane
+        ? content
+        : Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: content,
+            ),
+          );
+    final showDesktopRail =
+        NexusPlatform.isDesktop &&
+        layoutWidth >= 1080 &&
+        !settingsProvider.isTV;
+    if (showDesktopRail) {
+      body = Row(
+        children: [
+          NavigationRail(
+            selectedIndex: 0,
+            labelType: NavigationRailLabelType.all,
+            onDestinationSelected: (index) {
+              switch (index) {
+                case 1:
+                  onAddPressed();
+                case 2:
+                  onRefreshPressed();
+                case 3:
+                  pushSettings();
+                default:
+                  clearSelectedApp();
+              }
+            },
+            destinations: [
+              NavigationRailDestination(
+                icon: const Icon(Icons.apps_rounded),
+                label: Text(tr('appsString')),
+              ),
+              NavigationRailDestination(
+                icon: const Icon(Icons.add_rounded),
+                label: Text(tr('add')),
+              ),
+              NavigationRailDestination(
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(tr('refresh')),
+              ),
+              NavigationRailDestination(
+                icon: const Icon(Icons.settings_outlined),
+                label: Text(tr('settings')),
+              ),
+            ],
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(child: body),
+        ],
+      );
+    }
+
+    final desktopShortcuts = <ShortcutActivator, VoidCallback>{
+      const SingleActivator(LogicalKeyboardKey.keyN, control: true):
+          onAddPressed,
+      const SingleActivator(LogicalKeyboardKey.keyN, meta: true): onAddPressed,
+      const SingleActivator(LogicalKeyboardKey.comma, control: true):
+          pushSettings,
+      const SingleActivator(LogicalKeyboardKey.comma, meta: true): pushSettings,
+      const SingleActivator(LogicalKeyboardKey.keyR, control: true):
+          onRefreshPressed,
+      const SingleActivator(LogicalKeyboardKey.keyR, meta: true):
+          onRefreshPressed,
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+          onSearchPressed,
+      const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+          onSearchPressed,
+    };
+
+    final page = PopScope(
       canPop: selectedAppId == null,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
@@ -478,17 +580,14 @@ class _HomePageState extends State<HomePage> {
       },
       child: Scaffold(
         backgroundColor: Theme.of(context).colorScheme.surface,
-        body: useTwoPane
-            ? content
-            : Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: content,
-                ),
-              ),
+        body: body,
         floatingActionButton: useTwoPane ? null : fab,
       ),
+    );
+    if (!NexusPlatform.isDesktop) return page;
+    return CallbackShortcuts(
+      bindings: desktopShortcuts,
+      child: Focus(autofocus: true, child: page),
     );
   }
 }

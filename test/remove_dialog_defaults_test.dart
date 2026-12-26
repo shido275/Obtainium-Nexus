@@ -73,7 +73,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('Remove from Obtainium'), findsOneWidget);
+    expect(find.text('Remove from Obtainium Nexus'), findsOneWidget);
     expect(find.text('Uninstall from device'), findsOneWidget);
     return tester
         .widgetList<Switch>(find.byType(Switch))

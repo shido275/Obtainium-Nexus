@@ -1,5 +1,5 @@
 name: obtainium
-description: Get Android app updates straight from the source.
+description: Obtainium Nexus - a cross-platform fork of Obtainium for app updates from the source.
 publish_to: 'none'
 
 version: 1.7.6+2364

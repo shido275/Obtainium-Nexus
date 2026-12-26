@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show exit;
 import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:material_ui/material_ui.dart';
@@ -10,14 +11,15 @@ import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
-import 'package:obtainium/utils/native_features.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:obtainium/nexus/platform/platform_services.dart';
+import 'package:obtainium/nexus/platform/single_instance.dart';
 import 'package:obtainium/pages/home.dart';
 import 'package:obtainium/theme.dart';
 import 'package:obtainium/utils/dynamic_color_utils.dart';
 import 'package:provider/provider.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
-import 'package:permission_handler/permission_handler.dart';
 import 'package:workmanager/workmanager.dart';
 
 List<MapEntry<Locale, String>> supportedLocales = const [
@@ -67,9 +69,6 @@ const String _closeText = 'Close';
 /// (e.g. tapping a notification).
 final appNavigatorKey = GlobalKey<NavigatorState>();
 
-/// Unique task name used by WorkManager for periodic background update checks.
-const _workManagerTaskName = 'obtainiumBgUpdateCheck';
-
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((taskName, inputData) async {
@@ -92,9 +91,27 @@ void callbackDispatcher() {
   });
 }
 
-void main() async {
+void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLogger.init();
+  PlatformServices.configureWorkManagerDispatcher(callbackDispatcher);
+
+  if (NexusPlatform.isDesktop && args.contains('--bg-check')) {
+    try {
+      await bgUpdateCheck(
+        'desktop_${DateTime.now().millisecondsSinceEpoch}',
+        null,
+      );
+      exit(0);
+    } catch (e, stack) {
+      AppLogger.error(
+        e,
+        stackTrace: stack,
+        message: 'Headless background check failed',
+      );
+      exit(1);
+    }
+  }
 
   PlatformDispatcher.instance.onError = (error, stack) {
     AppLogger.error(
@@ -116,6 +133,13 @@ void main() async {
       message: 'Uncaught framework error',
     );
   };
+
+  if (NexusPlatform.isDesktop) {
+    final isPrimary = await SingleInstance.defaultInstance.ensurePrimary(args);
+    if (!isPrimary) {
+      exit(0);
+    }
+  }
 
   final settingsProvider = SettingsProvider();
   final sourceProvider = SourceProvider();
@@ -152,19 +176,22 @@ void main() async {
     );
   };
 
-  if ((await DeviceInfoPlugin().androidInfo).version.sdkInt >= 29) {
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        systemNavigationBarColor: Colors.transparent,
-        statusBarColor: Colors.transparent,
-        systemStatusBarContrastEnforced: false,
-      ),
-    );
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  if (NexusPlatform.isAndroid) {
+    final sdkInt = (await DeviceInfoPlugin().androidInfo).version.sdkInt;
+    if (sdkInt >= 29) {
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          systemNavigationBarColor: Colors.transparent,
+          statusBarColor: Colors.transparent,
+          systemStatusBarContrastEnforced: false,
+        ),
+      );
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
   }
 
-  await Workmanager().initialize(callbackDispatcher);
-  AppLogger.info('WorkManager initialised');
+  await PlatformServices.backgroundScheduler.initialize();
+  AppLogger.info('Background scheduler initialised');
 
   runApp(
     MultiProvider(
@@ -205,24 +232,9 @@ class _ObtainiumState extends State<Obtainium> {
     if (settingsProvider == null) return;
     final updateInterval = settingsProvider.updateInterval;
     _lastSyncedUpdateInterval = updateInterval;
-    if (updateInterval <= 0) {
-      // The user disabled background update checks: drop the periodic task so
-      // the OS doesn't keep waking Obtainium for a check that would be skipped.
-      await Workmanager().cancelByUniqueName(_workManagerTaskName);
-    } else {
-      await Workmanager().registerPeriodicTask(
-        _workManagerTaskName,
-        _workManagerTaskName,
-        frequency: const Duration(minutes: 15),
-        constraints: Constraints(
-          networkType: NetworkType.connected,
-          requiresBatteryNotLow: false,
-          requiresDeviceIdle: false,
-          requiresStorageNotLow: false,
-        ),
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
-      );
-    }
+    await PlatformServices.backgroundScheduler.syncPeriodic(
+      enabled: updateInterval > 0,
+    );
   }
 
   void _onSettingsChanged() {
@@ -250,9 +262,11 @@ class _ObtainiumState extends State<Obtainium> {
       ),
     );
     if (isFirstRun) {
-      AppLogger.info('This is the first ever run of Obtainium.');
+      AppLogger.info('This is the first ever run of Obtainium Nexus.');
       if (!settings.isTV) {
-        unawaited(Permission.notification.request());
+        unawaited(
+          PlatformServices.systemIntegration.requestNotificationPermission(),
+        );
       }
       if (!isFdroidBuild) {
         getInstalledInfo(obtainiumId)
@@ -263,8 +277,8 @@ class _ObtainiumState extends State<Obtainium> {
                     App(
                       id: obtainiumId,
                       url: obtainiumUrl,
-                      author: 'ImranR98',
-                      name: 'Obtainium',
+                      author: 'shido275',
+                      name: 'Obtainium Nexus',
                       installedVersion: value!.versionName,
                       latestVersion: value.versionName!,
                       apkUrls: [],
@@ -287,7 +301,7 @@ class _ObtainiumState extends State<Obtainium> {
               AppLogger.error(
                 err,
                 stackTrace: stack,
-                message: 'Failed to add Obtainium on first run',
+                message: 'Failed to add Obtainium Nexus on first run',
               );
             });
       }
@@ -366,17 +380,18 @@ class _ObtainiumState extends State<Obtainium> {
         final lightColorScheme = schemes.light;
         final darkColorScheme = schemes.dark;
 
-        if (appFont == AppFont.detectedSystem) {
-          unawaited(NativeFeatures.loadSystemFont());
+        if (appFont == AppFont.detectedSystem && NexusPlatform.isAndroid) {
+          unawaited(PlatformServices.systemIntegration.loadSystemFont());
         }
         final fontFamily = switch (appFont) {
           AppFont.montserrat => 'Montserrat',
-          AppFont.detectedSystem => 'SystemFont',
+          AppFont.detectedSystem =>
+            NexusPlatform.isAndroid ? 'SystemFont' : null,
           AppFont.flutterDefault => null,
         };
 
         return MaterialApp(
-          title: 'Obtainium',
+          title: 'Obtainium Nexus',
           navigatorKey: appNavigatorKey,
           localizationsDelegates: [
             ...context.localizationDelegates,

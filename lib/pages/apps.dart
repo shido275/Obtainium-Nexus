@@ -64,6 +64,7 @@ class AppsPageState extends State<AppsPage> {
   bool _selectionPruneScheduled = false;
 
   final TextEditingController searchController = TextEditingController();
+  final FocusNode searchFocusNode = FocusNode();
   final ScrollController scrollController = ScrollController();
   final GlobalKey<RefreshIndicatorState> refreshIndicatorKey =
       GlobalKey<RefreshIndicatorState>();
@@ -95,6 +96,7 @@ class AppsPageState extends State<AppsPage> {
   void dispose() {
     _searchDebounce?.cancel();
     scrollController.dispose();
+    searchFocusNode.dispose();
     searchController.dispose();
     super.dispose();
   }
@@ -813,7 +815,10 @@ class AppsPageState extends State<AppsPage> {
     final urls = buf.toString().trimRight();
     unawaited(
       SharePlus.instance.share(
-        ShareParams(text: urls, subject: 'Obtainium - ${tr('appsString')}'),
+        ShareParams(
+          text: urls,
+          subject: 'Obtainium Nexus - ${tr('appsString')}',
+        ),
       ),
     );
   }
@@ -829,7 +834,7 @@ class AppsPageState extends State<AppsPage> {
       SharePlus.instance.share(
         ShareParams(
           text: buf.toString(),
-          subject: 'Obtainium - ${tr('appsString')}',
+          subject: 'Obtainium Nexus - ${tr('appsString')}',
         ),
       ),
     );
@@ -1074,6 +1079,7 @@ class AppsPageState extends State<AppsPage> {
               )
             : SearchBar(
                 controller: searchController,
+                focusNode: searchFocusNode,
                 hintText: tr('search'),
                 padding: const WidgetStatePropertyAll(
                   AppPaddings.pageHorizontal,

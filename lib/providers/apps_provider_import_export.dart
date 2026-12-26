@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -7,6 +8,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/models/app.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:obtainium/nexus/platform/platform_services.dart';
 
 import 'package:obtainium/providers/app_json_migration.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -64,9 +67,9 @@ extension AppsProviderImportExport on AppsProvider {
             // Per-app credentials (e.g. github-creds) live inside
             // additionalSettings, not prefs, so they must be stripped here
             // too when the export is not meant to include secrets.
-            final additionalSettings =
-                jsonDecode(json['additionalSettings'] as String)
-                    as Map<String, dynamic>;
+            final additionalSettings = jsonDecode(
+              json['additionalSettings'] as String,
+            ) as Map<String, dynamic>;
             additionalSettings.removeWhere((key, _) => key.endsWith('-creds'));
             json['additionalSettings'] = jsonEncode(additionalSettings);
           }
@@ -144,7 +147,12 @@ extension AppsProviderImportExport on AppsProvider {
         }
         return null;
       }
-      if (useDownloadsDir) {
+      if (!NexusPlatform.isAndroid) {
+        await PlatformServices.fileAccess.deleteFiles(
+          exportDir.toFilePath(),
+          matchesAutoExportName,
+        );
+      } else if (useDownloadsDir) {
         for (final f
             in (await DocumentTreeBridge.instance.downloadsExports()).where(
               (f) => matchesAutoExportName(f.name),
@@ -182,7 +190,15 @@ extension AppsProviderImportExport on AppsProvider {
       final displayName = (isAuto && hasCustomName)
           ? '$customName.json'
           : '${tr('obtainiumExportHyphenatedLowercase')}-${DateTime.now().toIso8601String().replaceAll(':', '-')}${isAuto ? '-auto' : ''}.json';
-      if (exportDir.toString() == kDownloadsExportDir) {
+      if (!NexusPlatform.isAndroid) {
+        final directory = exportDir.toFilePath();
+        await PlatformServices.fileAccess.writeFile(
+          directory,
+          displayName,
+          utf8.encode(encoder.convert(finalExport)),
+        );
+        returnPath = '$directory${Platform.pathSeparator}$displayName';
+      } else if (exportDir.toString() == kDownloadsExportDir) {
         final path = await DocumentTreeBridge.instance.exportToDownloads(
           name: displayName,
           mimeType: 'application/json',
@@ -248,7 +264,9 @@ extension AppsProviderImportExport on AppsProvider {
       final installedInfo = await getInstalledInfo(a.id);
       importedApps[i] = prepareImportedApp(
         a,
-        realInstalledVersionOf(a, installedInfo),
+        NexusPlatform.usesAndroidPackageInventory
+            ? realInstalledVersionOf(a, installedInfo)
+            : a.installedVersion,
       );
     }
     await saveApps(importedApps, onlyIfExists: false);
@@ -310,9 +328,9 @@ class ExportSchema {
     final schemaVersion = json['schemaVersion'] as int? ?? 1;
     if (schemaVersion > currentExportSchemaVersion) {
       throw FormatException(
-        'Export was created by a newer version of Obtainium '
+        'Export was created by a newer version of Obtainium Nexus '
         '(schema v$schemaVersion, current is v$currentExportSchemaVersion). '
-        'Please update Obtainium to import this file.',
+        'Please update Obtainium Nexus to import this file.',
       );
     }
     return ExportSchema(

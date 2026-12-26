@@ -8,6 +8,7 @@ import 'package:android_package_manager/android_package_manager.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/app_sources/html.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
@@ -240,14 +241,15 @@ extension AppsProviderLifecycle on AppsProvider {
       installedInfo,
     );
     // 1. Compare reported vs. real installed versions where one is null.
-    if (shouldClearInstalledVersion(
-      installedInfoMissing: installedInfo == null,
-      trackOnly: trackOnly,
-      isBackground: isBg,
-      versionDetectionIsStandard: versionDetectionIsStandard,
-      installedVersion: app.installedVersion,
-      latestVersion: app.latestVersion,
-    )) {
+    if (NexusPlatform.usesAndroidPackageInventory &&
+        shouldClearInstalledVersion(
+          installedInfoMissing: installedInfo == null,
+          trackOnly: trackOnly,
+          isBackground: isBg,
+          versionDetectionIsStandard: versionDetectionIsStandard,
+          installedVersion: app.installedVersion,
+          latestVersion: app.latestVersion,
+        )) {
       app = app.copyWith(installedVersion: null);
       modded = true;
     } else if (realInstalledVersion != null && app.installedVersion == null) {
@@ -635,6 +637,7 @@ extension AppsProviderLifecycle on AppsProvider {
   }
 
   Future<void> openAppSettings(String appId) async {
+    if (!NexusPlatform.isAndroid) return;
     final AndroidIntent intent = AndroidIntent(
       action: 'action_application_details_settings',
       data: 'package:$appId',

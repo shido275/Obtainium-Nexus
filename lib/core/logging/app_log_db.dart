@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 const String _logTable = 'logs';
@@ -56,6 +61,52 @@ class LogEntry {
 
 class AppLogDb {
   Database? _db;
+  File? _logFile;
+
+  bool get _usesSqlite =>
+      NexusPlatform.isAndroid || NexusPlatform.isIOS || NexusPlatform.isMacOS;
+
+  Future<File> _openFile() async {
+    final existing = _logFile;
+    if (existing != null) return existing;
+    final dir = await getApplicationSupportDirectory();
+    await dir.create(recursive: true);
+    return _logFile = File('${dir.path}${Platform.pathSeparator}logs.jsonl');
+  }
+
+  Future<List<LogEntry>> _readFileEntries() async {
+    final file = await _openFile();
+    if (!await file.exists()) return [];
+    final entries = <LogEntry>[];
+    var lineNumber = 0;
+    for (final line in await file.readAsLines()) {
+      lineNumber++;
+      if (line.trim().isEmpty) continue;
+      try {
+        final decoded = jsonDecode(line);
+        if (decoded is Map) {
+          final entry = LogEntry.fromMap(
+            decoded.map((k, v) => MapEntry(k.toString(), v)),
+          );
+          entry.id = lineNumber;
+          entries.add(entry);
+        }
+      } catch (_) {}
+    }
+    return entries;
+  }
+
+  Future<void> _rewriteFileEntries(List<LogEntry> entries) async {
+    final file = await _openFile();
+    final buffer = StringBuffer();
+    for (var i = 0; i < entries.length; i++) {
+      entries[i].id = i + 1;
+      final map = entries[i].toMap();
+      map.remove(_idColumn);
+      buffer.writeln(jsonEncode(map));
+    }
+    await file.writeAsString(buffer.toString(), flush: true);
+  }
 
   Future<Database> _open() async {
     _db ??= await openDatabase(
@@ -88,12 +139,27 @@ create table if not exists $_logTable (
   );
 
   Future<void> insert(LogEntry entry) async {
+    if (!_usesSqlite) {
+      final file = await _openFile();
+      final map = entry.toMap();
+      map.remove(_idColumn);
+      await file.writeAsString('${jsonEncode(map)}\n', mode: FileMode.append);
+      return;
+    }
     final map = entry.toMap();
     map.remove(_idColumn);
     entry.id = await (await _open()).insert(_logTable, map);
   }
 
   Future<List<LogEntry>> query({DateTime? before, DateTime? after}) async {
+    if (!_usesSqlite) {
+      final entries = await _readFileEntries();
+      return entries.where((entry) {
+        if (before != null && !entry.timestamp.isBefore(before)) return false;
+        if (after != null && !entry.timestamp.isAfter(after)) return false;
+        return true;
+      }).toList();
+    }
     final where = _whereDates(before: before, after: after);
     final rows = await (await _open()).query(
       _logTable,
@@ -104,6 +170,17 @@ create table if not exists $_logTable (
   }
 
   Future<int> delete({DateTime? before, DateTime? after}) async {
+    if (!_usesSqlite) {
+      final entries = await _readFileEntries();
+      final kept = entries.where((entry) {
+        if (before != null && entry.timestamp.isBefore(before)) return false;
+        if (after != null && entry.timestamp.isAfter(after)) return false;
+        return true;
+      }).toList();
+      final removed = entries.length - kept.length;
+      await _rewriteFileEntries(kept);
+      return removed;
+    }
     final where = _whereDates(before: before, after: after);
     return (await _open()).delete(
       _logTable,

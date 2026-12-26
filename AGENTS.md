@@ -86,3 +86,9 @@ flutter test                               # unit/widget tests under test/
 When a change affects architecture, conventions, or developer workflows, update
 `docs/DEVELOPER_GUIDE.md` and/or `docs/CONTRIBUTING.md` in the same change (required by
 CONTRIBUTING).
+
+## Obtainium Nexus fork
+
+- This repo is the **Obtainium Nexus** fork. `PLAN.md` holds the feature plan and checklist. `docs/NEXUS_DEV.md` holds the brand identity, fork-only notes and release steps.
+- Keep fork-only code under `lib/nexus/` where possible. Keep upstream files close to upstream so upstream merges stay simple.
+- Codephrase: when the user says exactly **"giv it"**, commit the pending changes, push the branch, then build and publish cross-platform release packages (Android, Windows, macOS, Linux, iOS) as far as the current platform shells and signing keys allow. Follow the checklist in `docs/NEXUS_DEV.md`. Report every blocked target plainly. Do not treat similar wording as the trigger.
