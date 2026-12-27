@@ -6,11 +6,6 @@ on:
       beta:
         type: boolean
         description: Is beta?
-  push:
-    branches:
-      - freebuff/6e909553c2e277a31b898317
-    paths:
-      - '.github/workflows/release.yml'
 
 jobs:
   build-android:

@@ -271,7 +271,18 @@ void main() {
     });
 
     test('reports a missing keytool', () async {
-      final s = service(keytoolPath: null);
+      final s = KeystoreService(
+        directory: keystoreDir,
+        runner: (executable, args) async => _ok(),
+        toolLocator: ConversionToolLocator(
+          environment: const {},
+          operatingSystem: 'linux',
+          fileExists: (_) => false,
+          listDirectories: (_) => const [],
+        ),
+        now: () => DateTime.utc(2026, 1, 2, 3, 4, 5),
+        idGenerator: () => 'id${++idCounter}',
+      );
       await expectLater(
         s.generateDebugKeystore(),
         throwsA(isA<ToolNotFoundException>()),

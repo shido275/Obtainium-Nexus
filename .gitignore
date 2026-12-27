@@ -53,6 +53,8 @@ app.*.map.json
 # Custom
 TODO.txt
 data
+!/linux/data/
+!/linux/data/**
 node_modules/
 
 # FVM Version Cache

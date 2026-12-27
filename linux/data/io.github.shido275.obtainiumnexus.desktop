@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Obtainium Nexus
+Comment=Apps from the source, on every screen.
+Exec=obtainium_nexus %U
+Icon=io.github.shido275.obtainiumnexus
+Terminal=false
+Type=Application
+Categories=Utility;
+StartupWMClass=io.github.shido275.obtainiumnexus
+MimeType=x-scheme-handler/obtainiumnexus;x-scheme-handler/obtainium;
