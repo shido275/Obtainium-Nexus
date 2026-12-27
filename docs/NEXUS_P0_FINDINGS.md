@@ -136,7 +136,7 @@ Smoke-test plan for each OS (do on real machines or CI desktop runners later):
 1. Add `sqflite_common_ffi` for desktop and open a temp database; create a table, insert, reopen and read.
 2. Write, reopen and read a `shared_preferences` key using both the legacy and async APIs only where needed; test app restart persistence.
 3. Call `getApplicationSupportDirectory`, `getApplicationDocumentsDirectory` and `getTemporaryDirectory`; create/read/delete a file with non-ASCII name.
-4. Repeat for Windows, macOS and Linux, and record results. Until then P0.7 stays open.
+4. Repeat for Windows, macOS and Linux, and record results. The desktop checklist in `docs/NEXUS_P1_SMOKE.md` (D4, D5, D6, W6, M8) covers these checks and the expected result table. Until then P0.7 stays open.
 
 ## P0.9 Link-scan spike
 

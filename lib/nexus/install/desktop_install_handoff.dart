@@ -63,9 +63,8 @@ class ProcessOutcome {
   });
 }
 
-typedef DesktopProcessRunner = Future<ProcessOutcome> Function(
-  DesktopCommand command,
-);
+typedef DesktopProcessRunner =
+    Future<ProcessOutcome> Function(DesktopCommand command);
 
 class DesktopHandoffException implements Exception {
   final DesktopHandoffErrorCode code;
@@ -188,7 +187,8 @@ class DesktopInstallHandoff {
     if (resolvedOs == null) {
       throw const DesktopHandoffException(
         code: DesktopHandoffErrorCode.unsupportedPlatform,
-        message: 'Desktop install actions are only available on Windows, macOS and Linux.',
+        message:
+            'Desktop install actions are only available on Windows, macOS and Linux.',
       );
     }
     return DesktopInstallHandoff._(

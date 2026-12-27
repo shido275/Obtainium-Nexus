@@ -12,6 +12,7 @@ import 'package:obtainium/components/app_detail_widgets.dart';
 import 'package:obtainium/components/auto_disabled_setting_notice.dart';
 import 'package:obtainium/theme.dart';
 import 'package:obtainium/models/version_plan.dart';
+import 'package:obtainium/nexus/ipa/ipa_ui.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/nexus/platform/platform_services.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -99,9 +100,9 @@ class _AppPageState extends State<AppPage> {
         ? app.app.preferredApkIndex
         : 0;
     final List<String> urls = app.app.apkUrls.isNotEmpty
-        ? splitMultiApkUrl(app.app.apkUrls[apkIndex].value)
-              .where((u) => u.isNotEmpty && u != 'placeholder')
-              .toList()
+        ? splitMultiApkUrl(
+            app.app.apkUrls[apkIndex].value,
+          ).where((u) => u.isNotEmpty && u != 'placeholder').toList()
         : const [];
     if (urls.isEmpty) {
       // Track-only sources resolve the size during update checks.
@@ -445,6 +446,11 @@ class _AppPageState extends State<AppPage> {
     BuildContext context,
     AppInMemory? app,
   ) async {
+    if (app != null && app.app.packageFormat == PackageFormat.ipa) {
+      settingsProvider.selectionClick();
+      await showIpaHandoffSheet(context, app.app);
+      return;
+    }
     final res = await installOrUpdate(context, app);
     if (res.isNotEmpty && mounted) {
       _closePage();
@@ -553,8 +559,9 @@ class _AppPageState extends State<AppPage> {
             Builder(
               builder: (context) => Text(
                 formatBytes(_probedDownloadSize!),
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: DefaultTextStyle.of(context).style.color),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: DefaultTextStyle.of(context).style.color,
+                ),
               ),
             ),
         ],
@@ -573,6 +580,12 @@ class _AppPageState extends State<AppPage> {
     bool trackOnly,
   ) {
     return <Widget>[
+      if (app?.app.packageFormat == PackageFormat.ipa)
+        IconButton(
+          onPressed: () => showIpaHandoffSheet(context, app!.app),
+          tooltip: tr('ipaHandoffTitle'),
+          icon: const Icon(Icons.phone_iphone),
+        ),
       if (source != null && source.hasAppSpecificSettings)
         IconButton(
           onPressed: app?.downloadProgress != null || updating
@@ -1055,8 +1068,9 @@ class _AppPageState extends State<AppPage> {
       padding: const EdgeInsets.only(bottom: 4),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(color: cs.onSurfaceVariant),
+        style: Theme.of(
+          context,
+        ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
       ),
     );
   }

@@ -11,15 +11,21 @@ import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
+import 'package:obtainium/nexus/ipa/altstore_registry.dart';
+import 'package:obtainium/nexus/platform/desktop_tray.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/nexus/platform/platform_services.dart';
 import 'package:obtainium/nexus/platform/single_instance.dart';
+import 'package:obtainium/nexus/sources/custom_source_registry.dart';
+import 'package:obtainium/nexus/sources/custom_source_store.dart';
+import 'package:obtainium/nexus/sync/sync_provider.dart';
 import 'package:obtainium/pages/home.dart';
 import 'package:obtainium/theme.dart';
 import 'package:obtainium/utils/dynamic_color_utils.dart';
 import 'package:provider/provider.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 List<MapEntry<Locale, String>> supportedLocales = const [
@@ -144,11 +150,43 @@ void main(List<String> args) async {
   final settingsProvider = SettingsProvider();
   final sourceProvider = SourceProvider();
   final appsProvider = AppsProvider(settingsProvider: settingsProvider);
+  final syncProvider = SyncProvider(
+    settingsProvider: settingsProvider,
+    appsProvider: appsProvider,
+  );
   final np = NotificationsProvider();
   await np.initialize();
 
   await initializeDateFormatting();
   await EasyLocalization.ensureInitialized();
+
+  try {
+    final storageDir = await getAppStorageDir();
+    final customSourceStore = CustomSourceStore(directory: storageDir);
+    final storedSources = await customSourceStore.list();
+    CustomSourceRegistry.instance.replaceAll(
+      storedSources
+          .where((source) => source.enabled)
+          .map((source) => source.definition),
+    );
+    CustomSourceRegistry.instance.setIncludeInExports(
+      customSourceStore.syncCustomSources,
+    );
+  } catch (e, stack) {
+    AppLogger.error(
+      e,
+      stackTrace: stack,
+      message: 'Failed to load custom sources',
+    );
+  }
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    AltStoreRegistry.instance.replaceAll(
+      prefs.getStringList(altStoreSourcesPrefsKey) ?? const [],
+    );
+  } catch (e) {
+    AppLogger.warn('Failed to load AltStore sources: $e');
+  }
 
   ErrorWidget.builder = (details) {
     return const Directionality(
@@ -198,6 +236,7 @@ void main(List<String> args) async {
       providers: [
         ChangeNotifierProvider.value(value: appsProvider),
         ChangeNotifierProvider.value(value: settingsProvider),
+        ChangeNotifierProvider.value(value: syncProvider),
         Provider.value(value: np),
         Provider<SourceProvider>.value(value: sourceProvider),
       ],
@@ -235,6 +274,23 @@ class _ObtainiumState extends State<Obtainium> {
     await PlatformServices.backgroundScheduler.syncPeriodic(
       enabled: updateInterval > 0,
     );
+  }
+
+  Future<void> _syncDesktopTray() async {
+    final settingsProvider = _settingsProvider;
+    if (settingsProvider == null || !NexusPlatform.isDesktop) return;
+    if (!settingsProvider.minimizeToTray) return;
+    final available = await DesktopTray.instance.setEnabled(
+      true,
+      showLabel: tr('trayShowWindow'),
+      quitLabel: tr('trayQuit'),
+    );
+    if (!available && settingsProvider.minimizeToTray) {
+      settingsProvider.minimizeToTray = false;
+      AppLogger.warn(
+        'Minimize-to-tray was turned off because the system tray failed to load',
+      );
+    }
   }
 
   void _onSettingsChanged() {
@@ -336,6 +392,7 @@ class _ObtainiumState extends State<Obtainium> {
       final notifs = context.read<NotificationsProvider>();
 
       unawaited(_syncWorkManager());
+      unawaited(_syncDesktopTray());
       _handleFirstRun(settingsProvider, appsProvider, context);
 
       if (!_launchByNotifChecked) {

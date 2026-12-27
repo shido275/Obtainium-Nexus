@@ -1,0 +1,196 @@
+name: Desktop build checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'freebuff/**'
+    paths:
+      - '.github/workflows/desktop-checks.yml'
+      - 'assets/graphics/**'
+      - 'assets/translations/**'
+      - 'lib/**'
+      - 'linux/**'
+      - 'macos/**'
+      - 'pubspec.lock'
+      - 'pubspec.yaml'
+      - 'test/**'
+      - 'windows/**'
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-checks.yml'
+      - 'assets/graphics/**'
+      - 'assets/translations/**'
+      - 'lib/**'
+      - 'linux/**'
+      - 'macos/**'
+      - 'pubspec.lock'
+      - 'pubspec.yaml'
+      - 'test/**'
+      - 'windows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev desktop-file-utils
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Check translations are standardized
+        run: |
+          node assets/translations/standardize.mjs
+          git diff --exit-code -- assets/translations
+
+      - name: Analyze
+        run: flutter analyze --no-pub
+
+      - name: Unit and widget tests
+        run: flutter test --no-pub
+
+      - name: Build Linux release
+        run: flutter build linux --release --no-pub
+
+      - name: Verify Linux bundle
+        run: |
+          set -euo pipefail
+          BUNDLE="build/linux/x64/release/bundle"
+          test -x "$BUNDLE/obtainium_nexus"
+          test -f "$BUNDLE/lib/libflutter_linux_gtk.so"
+          test -f "$BUNDLE/data/icudtl.dat"
+          test -f "$BUNDLE/data/flutter_assets/assets/graphics/icon.png"
+          test -f "$BUNDLE/data/flutter_assets/assets/translations/en.json"
+          desktop-file-validate linux/data/io.github.shido275.obtainiumnexus.desktop
+          grep -qx 'Exec=obtainium_nexus %U' linux/data/io.github.shido275.obtainiumnexus.desktop
+          grep -q 'x-scheme-handler/obtainiumnexus;' linux/data/io.github.shido275.obtainiumnexus.desktop
+
+      - name: Package Linux check artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist/obtainium-nexus-linux-x64/share/applications
+          mkdir -p dist/obtainium-nexus-linux-x64/share/icons/hicolor/256x256/apps
+          cp -r build/linux/x64/release/bundle/* dist/obtainium-nexus-linux-x64/
+          cp linux/data/io.github.shido275.obtainiumnexus.desktop dist/obtainium-nexus-linux-x64/share/applications/
+          cp linux/data/io.github.shido275.obtainiumnexus.png dist/obtainium-nexus-linux-x64/share/icons/hicolor/256x256/apps/
+          tar -czf obtainium-nexus-linux-x64.tar.gz -C dist obtainium-nexus-linux-x64
+
+      - name: Upload Linux check artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-linux-check
+          path: obtainium-nexus-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Get packages
+        shell: pwsh
+        run: flutter pub get
+
+      - name: Build Windows release
+        shell: pwsh
+        run: flutter build windows --release --no-pub
+
+      - name: Verify Windows bundle
+        shell: pwsh
+        run: |
+          $bundle = "build/windows/x64/runner/Release"
+          $required = @(
+            "obtainium_nexus.exe",
+            "flutter_windows.dll",
+            "data/icudtl.dat",
+            "data/flutter_assets/assets/graphics/icon.png",
+            "data/flutter_assets/assets/translations/en.json"
+          )
+          foreach ($file in $required) {
+            $path = Join-Path $bundle $file
+            if (-not (Test-Path $path)) {
+              throw "Missing Windows bundle file: $path"
+            }
+          }
+
+      - name: Package Windows check artifact
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath obtainium-nexus-windows-x64.zip
+
+      - name: Upload Windows check artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-windows-check
+          path: obtainium-nexus-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build macOS release
+        run: flutter build macos --release --no-pub
+
+      - name: Verify macOS bundle
+        run: |
+          set -euo pipefail
+          APP="build/macos/Build/Products/Release/Obtainium Nexus.app"
+          test -x "$APP/Contents/MacOS/Obtainium Nexus"
+          test -f "$APP/Contents/Info.plist"
+          test -d "$APP/Contents/Frameworks/App.framework"
+          test -d "$APP/Contents/Frameworks/FlutterMacOS.framework"
+          test -n "$(find "$APP" -path '*flutter_assets/assets/graphics/icon.png' -print -quit)"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")" = "io.github.shido275.obtainiumnexus"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$APP/Contents/Info.plist")" = "obtainiumnexus"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:1' "$APP/Contents/Info.plist")" = "obtainium"
+
+      - name: Package macOS check artifact
+        run: |
+          set -euo pipefail
+          ARCH=$(uname -m)
+          ditto -c -k --keepParent "build/macos/Build/Products/Release/Obtainium Nexus.app" "obtainium-nexus-macos-${ARCH}.zip"
+
+      - name: Upload macOS check artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-macos-check
+          path: obtainium-nexus-macos-*.zip
+          if-no-files-found: error
+          retention-days: 14

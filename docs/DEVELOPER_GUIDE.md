@@ -15,7 +15,8 @@ should follow when working in this codebase.
 > / `obtainium://` links through the single-instance guard. Keep new cross-platform
 > logic in `lib/nexus/` and keep Android-only plugin calls behind the guards described
 > in `docs/NEXUS_DEV.md`. Rebrand/identity, upstream sync steps, dependency support and
-> P0/P1 status are also in `docs/NEXUS_DEV.md`.
+> P0/P1 status are also in `docs/NEXUS_DEV.md`. Automated desktop build checks live in
+> `.github/workflows/desktop-checks.yml`; real-OS smoke steps are in `docs/NEXUS_P1_SMOKE.md`.
 
 ---
 

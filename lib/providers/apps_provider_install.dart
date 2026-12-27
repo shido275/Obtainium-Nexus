@@ -649,14 +649,14 @@ extension AppsProviderInstall on AppsProvider {
     final zipArchive = archive.ZipDecoder().decodeBytes(bytes);
     final destDir = Directory(destinationPath);
     if (!destDir.existsSync()) destDir.createSync(recursive: true);
-    final destRoot = Uri.file(destDir.absolute.path)
-        .normalizePath()
-        .toFilePath();
+    final destRoot = Uri.file(
+      destDir.absolute.path,
+    ).normalizePath().toFilePath();
     for (final entry in zipArchive) {
       if (!entry.isFile) continue;
-      final outPath = Uri.file('$destRoot/${entry.name}')
-          .normalizePath()
-          .toFilePath();
+      final outPath = Uri.file(
+        '$destRoot/${entry.name}',
+      ).normalizePath().toFilePath();
       if (outPath != destRoot && !outPath.startsWith('$destRoot/')) {
         throw ObtainiumError(tr('invalidArchive'));
       }
@@ -698,15 +698,15 @@ extension AppsProviderInstall on AppsProvider {
     if (!destDir.existsSync()) {
       destDir.createSync(recursive: true);
     }
-    final destRoot = Uri.file(destDir.absolute.path)
-        .normalizePath()
-        .toFilePath();
+    final destRoot = Uri.file(
+      destDir.absolute.path,
+    ).normalizePath().toFilePath();
     for (final file in tarArchive.files) {
       if (!file.isFile) continue;
       // Reject entries whose path would escape the destination directory.
-      final outPath = Uri.file('$destRoot/${file.name}')
-          .normalizePath()
-          .toFilePath();
+      final outPath = Uri.file(
+        '$destRoot/${file.name}',
+      ).normalizePath().toFilePath();
       if (outPath != destRoot && !outPath.startsWith('$destRoot/')) {
         throw ObtainiumError(tr('invalidArchive'));
       }
@@ -1035,8 +1035,10 @@ extension AppsProviderInstall on AppsProvider {
       }),
     );
     try {
-      return await Future.any([intentCompleter.future, pollCompleter.future])
-          .timeout(_installConfirmTimeout);
+      return await Future.any([
+        intentCompleter.future,
+        pollCompleter.future,
+      ]).timeout(_installConfirmTimeout);
     } on TimeoutException {
       AppLogger.warn(
         'Install confirmation timed out for $appId after $_installConfirmTimeout.',
@@ -1113,8 +1115,9 @@ extension AppsProviderInstall on AppsProvider {
         final obbFileName = file.path.split('/').last;
         final obbDestPath =
             '${await getStorageRootPath()}/Android/obb/$appId/$obbFileName';
-        await Directory('${await getStorageRootPath()}/Android/obb/$appId')
-            .create(recursive: true);
+        await Directory(
+          '${await getStorageRootPath()}/Android/obb/$appId',
+        ).create(recursive: true);
         await file.copy(obbDestPath);
         AppLogger.info(
           'Copied OBB file $obbFileName for $appId via direct file access',

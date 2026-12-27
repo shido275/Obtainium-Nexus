@@ -526,6 +526,8 @@ class SettingsProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  void notifySettingsChanged() => notifyListeners();
+
   String? _categoriesRaw;
   Map<String, int>? _categoriesCache;
 
@@ -722,6 +724,15 @@ class SettingsProvider with ChangeNotifier {
 
   set enableBackgroundUpdates(bool val) {
     prefs?.setBool('enableBackgroundUpdates', val);
+    notifyListeners();
+  }
+
+  bool get minimizeToTray {
+    return _getBool('minimizeToTray') ?? false;
+  }
+
+  set minimizeToTray(bool val) {
+    prefs?.setBool('minimizeToTray', val);
     notifyListeners();
   }
 

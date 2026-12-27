@@ -11,6 +11,7 @@ import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/ui_widgets.dart';
 import 'package:obtainium/theme.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/community/community_links.dart';
 import 'package:obtainium/utils/locale_utils.dart';
 import 'package:obtainium/main.dart';
 import 'package:obtainium/pages/app.dart';
@@ -826,9 +827,7 @@ class AppsPageState extends State<AppsPage> {
   void shareConfigLinks(Set<App> selectedApps) {
     final buf = StringBuffer();
     for (var a in selectedApps) {
-      buf.writeln(
-        'https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/${Uri.encodeComponent(jsonEncode({'id': a.id, 'url': a.url, 'author': a.author, 'name': a.name, 'preferredApkIndex': a.preferredApkIndex, 'additionalSettings': jsonEncode(a.additionalSettings), 'overrideSource': a.overrideSource}))}',
-      );
+      buf.writeln(buildCrowdsourcedConfigShareLink(a));
     }
     unawaited(
       SharePlus.instance.share(

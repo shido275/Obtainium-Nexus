@@ -10,6 +10,8 @@ import 'package:obtainium/models/app.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/nexus/platform/platform_services.dart';
+import 'package:obtainium/nexus/sources/custom_source_registry.dart';
+import 'package:obtainium/nexus/sources/custom_source_store.dart';
 
 import 'package:obtainium/providers/app_json_migration.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -67,9 +69,9 @@ extension AppsProviderImportExport on AppsProvider {
             // Per-app credentials (e.g. github-creds) live inside
             // additionalSettings, not prefs, so they must be stripped here
             // too when the export is not meant to include secrets.
-            final additionalSettings = jsonDecode(
-              json['additionalSettings'] as String,
-            ) as Map<String, dynamic>;
+            final additionalSettings =
+                jsonDecode(json['additionalSettings'] as String)
+                    as Map<String, dynamic>;
             additionalSettings.removeWhere((key, _) => key.endsWith('-creds'));
             json['additionalSettings'] = jsonEncode(additionalSettings);
           }
@@ -96,7 +98,15 @@ extension AppsProviderImportExport on AppsProvider {
       apps: appList,
       settings: settingsMap,
     );
-    return schema.toJson();
+    final exportJson = schema.toJson();
+    final customSourceRegistry = CustomSourceRegistry.instance;
+    if (customSourceRegistry.includeInExports &&
+        customSourceRegistry.sources.isNotEmpty) {
+      exportJson['customSources'] = customSourceRegistry.sources
+          .map((source) => source.definition.toJson())
+          .toList();
+    }
+    return exportJson;
   }
 
   /// Returns the app IDs contained in an import payload without applying it.
@@ -279,6 +289,19 @@ extension AppsProviderImportExport on AppsProvider {
     } else if (decodedJSON is! List && decodedJSON['settings'] != null) {
       hasSettings = true;
       _applyImportedSettings(decodedJSON['settings'] as Map<String, Object?>);
+    }
+    if (decodedJSON is Map && decodedJSON['customSources'] != null) {
+      final store = CustomSourceStore(directory: await getAppStorageDir());
+      await store.importExportField(decodedJSON['customSources']);
+      final sources = await store.list();
+      CustomSourceRegistry.instance.replaceAll(
+        sources
+            .where((source) => source.enabled)
+            .map((source) => source.definition),
+      );
+      CustomSourceRegistry.instance.setIncludeInExports(
+        store.syncCustomSources,
+      );
     }
     return MapEntry<List<App>, bool>(importedApps, hasSettings);
   }

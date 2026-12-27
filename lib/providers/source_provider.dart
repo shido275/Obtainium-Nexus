@@ -47,6 +47,8 @@ import 'package:obtainium/components/generated_form_model.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/models/app.dart';
 import 'package:obtainium/models/typed_settings.dart';
+import 'package:obtainium/nexus/ipa/altstore_registry.dart';
+import 'package:obtainium/nexus/sources/custom_source_registry.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/services/apk_filter_service.dart';
 import 'package:obtainium/services/version_service.dart';
@@ -132,6 +134,19 @@ class SourceProvider {
   AppSource getSource(String url, {String? overrideSource}) {
     url = preStandardizeUrl(url);
     if (overrideSource != null) {
+      if (CustomSourceRegistry.isCustomSourceIdentifier(overrideSource)) {
+        final custom = CustomSourceRegistry.instance.byIdentifier(
+          overrideSource,
+        );
+        if (custom == null) {
+          throw UnsupportedURLError()..url = url;
+        }
+        return custom;
+      }
+      final altStore = AltStoreRegistry.instance.sourceForIdentifier(
+        overrideSource,
+      );
+      if (altStore != null) return altStore;
       final factory = _sourceFactoriesByIdCache[overrideSource];
       if (factory == null) {
         throw UnsupportedURLError()..url = url;
@@ -158,6 +173,12 @@ class SourceProvider {
         source = s;
         break;
       }
+    }
+    if (source == null) {
+      final altStore = AltStoreRegistry.instance.findForUrl(url);
+      if (altStore != null) return altStore;
+      final custom = CustomSourceRegistry.instance.findForUrl(url);
+      if (custom != null) return custom;
     }
     if (source == null) {
       for (var s in allSources.where(

@@ -15,7 +15,17 @@ import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/installers/root_installer.dart';
 import 'package:obtainium/installers/shizuku_installer.dart';
 import 'package:obtainium/main.dart';
+import 'package:obtainium/nexus/aab/aab_installer_page.dart';
+import 'package:obtainium/nexus/app_manager/system_apps_ui.dart';
+import 'package:obtainium/nexus/cloud/cloud_account_page.dart';
+import 'package:obtainium/nexus/convert/convert_page.dart';
+import 'package:obtainium/nexus/downloads/downloads_page.dart';
+import 'package:obtainium/nexus/platform/desktop_tray.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:obtainium/nexus/safety/link_finder_page.dart';
+import 'package:obtainium/nexus/social/social_feed_page.dart';
+import 'package:obtainium/nexus/sources/custom_sources_page.dart';
+import 'package:obtainium/nexus/sync/sync_page.dart';
 import 'package:obtainium/pages/import_export.dart';
 import 'package:obtainium/pages/pinned_certificates.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -74,6 +84,21 @@ class _SettingsPageState extends State<SettingsPage> {
       if (sp.prefs == null) sp.initializeSettings();
       initAndroidSdk();
     });
+  }
+
+  Future<void> _setMinimizeToTray(bool enabled) async {
+    final settingsProvider = context.read<SettingsProvider>();
+    final applied = await DesktopTray.instance.setEnabled(
+      enabled,
+      showLabel: tr('trayShowWindow'),
+      quitLabel: tr('trayQuit'),
+    );
+    if (!mounted) return;
+    if (!applied) {
+      showMessage(ObtainiumError(tr('trayUnavailable')), context);
+      return;
+    }
+    settingsProvider.minimizeToTray = enabled;
   }
 
   Future<void> _triggerManualBgCheck() async {
@@ -379,6 +404,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 _settingsRow(
                   context,
+                  icon: Icons.sync,
+                  title: tr('sync'),
+                  onTap: () => _pushPage(
+                    context,
+                    title: tr('sync'),
+                    childBuilder: (_) => const SyncSection(),
+                  ),
+                ),
+                _settingsRow(
+                  context,
                   icon: Icons.update_outlined,
                   title: tr('updates'),
                   onTap: () => _pushPage(
@@ -417,6 +452,79 @@ class _SettingsPageState extends State<SettingsPage> {
                     title: tr('appearance'),
                     childBuilder: (ctx) => _buildAppearanceSection(ctx),
                   ),
+                ),
+              ]),
+            ),
+          ],
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SectionHeader(tr('toolsSection'), padding: EdgeInsets.zero),
+            const SizedBox(height: AppSpacings.sm),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: AppSpacings.connectedGap,
+              children: shapeCardTiles([
+                _settingsRow(
+                  context,
+                  icon: Icons.extension_outlined,
+                  title: tr('customSources'),
+                  subtitle: tr('customSourcesSubtitle'),
+                  onTap: () =>
+                      _pushFullPage(context, const CustomSourcesPage()),
+                ),
+                _settingsRow(
+                  context,
+                  icon: Icons.dynamic_feed,
+                  title: tr('socialTitle'),
+                  subtitle: tr('socialSubtitle'),
+                  onTap: () => _pushFullPage(context, const SocialFeedPage()),
+                ),
+                _settingsRow(
+                  context,
+                  icon: Icons.swap_horiz_rounded,
+                  title: tr('convertTitle'),
+                  subtitle: tr('convertSubtitle'),
+                  onTap: () => _pushFullPage(context, const ConvertPage()),
+                ),
+                if (NexusPlatform.isAndroid || NexusPlatform.isDesktop)
+                  _settingsRow(
+                    context,
+                    icon: Icons.install_mobile,
+                    title: tr('aabInstallerTitle'),
+                    subtitle: tr('aabInstallerSubtitle'),
+                    onTap: () =>
+                        _pushFullPage(context, const AabInstallerPage()),
+                  ),
+                _settingsRow(
+                  context,
+                  icon: Icons.download_outlined,
+                  title: tr('downloadsTitle'),
+                  subtitle: tr('downloadsSubtitle'),
+                  onTap: () => _pushFullPage(context, const DownloadsPage()),
+                ),
+                _settingsRow(
+                  context,
+                  icon: Icons.travel_explore_rounded,
+                  title: tr('safetyTitle'),
+                  subtitle: tr('safetySubtitle'),
+                  onTap: () => _pushFullPage(context, const LinkFinderPage()),
+                ),
+                if (NexusPlatform.isWindows || NexusPlatform.isMacOS)
+                  _settingsRow(
+                    context,
+                    icon: Icons.desktop_windows_outlined,
+                    title: tr('systemApps'),
+                    subtitle: tr('systemAppsSubtitle'),
+                    onTap: () => _pushFullPage(context, const SystemAppsPage()),
+                  ),
+                _settingsRow(
+                  context,
+                  icon: Icons.cloud_outlined,
+                  title: tr('cloudAccount'),
+                  subtitle: tr('cloudSubtitle'),
+                  onTap: () => _pushFullPage(context, const CloudAccountPage()),
                 ),
               ]),
             ),
@@ -584,6 +692,15 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  void _pushFullPage(BuildContext context, Widget page) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        traversalEdgeBehavior: traversalEdgeBehaviorFor(context),
+        builder: (_) => page,
       ),
     );
   }
@@ -1256,6 +1373,13 @@ class _SettingsPageState extends State<SettingsPage> {
         value: settingsProvider.alwaysUsePhoneLayout,
         onChanged: (value) => settingsProvider.alwaysUsePhoneLayout = value,
       ),
+      if (NexusPlatform.isDesktop)
+        ToggleTile(
+          label: tr('minimizeToTray'),
+          value: settingsProvider.minimizeToTray,
+          onChanged: _setMinimizeToTray,
+          helpWidgets: [Text(tr('minimizeToTrayHelp'))],
+        ),
       _fieldTile(
         context,
         TvDropdownMenu<AppListDensity>(

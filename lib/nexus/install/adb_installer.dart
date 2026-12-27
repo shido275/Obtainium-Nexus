@@ -13,10 +13,8 @@ class AdbProcessResult {
   });
 }
 
-typedef AdbProcessRunner = Future<AdbProcessResult> Function(
-  String executable,
-  List<String> args,
-);
+typedef AdbProcessRunner =
+    Future<AdbProcessResult> Function(String executable, List<String> args);
 
 class AdbException implements Exception {
   final String message;

@@ -1,0 +1,229 @@
+name: Sync upstream Obtainium
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/upstream-sync.yml'
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/ImranR98/Obtainium.git
+  UPSTREAM_BRANCH: main
+  TARGET_BRANCH: main
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check upstream
+        id: check
+        run: |
+          set -euo pipefail
+          git remote add upstream "$UPSTREAM_REPO" 2>/dev/null || git remote set-url upstream "$UPSTREAM_REPO"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+          UPSTREAM_SHA=$(git rev-parse "upstream/${UPSTREAM_BRANCH}")
+          UPSTREAM_SHORT=${UPSTREAM_SHA:0:7}
+          echo "sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "short=$UPSTREAM_SHORT" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "upstream/${UPSTREAM_BRANCH}" HEAD; then
+            echo "up_to_date=true" >> "$GITHUB_OUTPUT"
+            echo "Upstream Obtainium is already merged into ${TARGET_BRANCH}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "up_to_date=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream commit to merge: ${UPSTREAM_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Merge upstream
+        id: merge
+        if: steps.check.outputs.up_to_date != 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          UPSTREAM_SHORT="${{ steps.check.outputs.short }}"
+          if git merge --no-ff --no-edit -m "Merge upstream Obtainium ${UPSTREAM_SHORT} into ${TARGET_BRANCH}" "upstream/${UPSTREAM_BRANCH}"; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            git diff --name-only --diff-filter=U | sort > conflict-files.txt || true
+            cat conflict-files.txt
+            git merge --abort || true
+          fi
+
+      - name: Report merge conflict
+        if: steps.merge.outputs.clean == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_SHA: ${{ steps.check.outputs.sha }}
+          UPSTREAM_SHORT: ${{ steps.check.outputs.short }}
+        run: |
+          set -euo pipefail
+          FILES=""
+          if [ -f conflict-files.txt ]; then
+            while IFS= read -r file; do
+              if [ -n "$file" ]; then
+                FILES="${FILES}- ${file}"$'\n'
+              fi
+            done < conflict-files.txt
+          fi
+          if [ -z "$FILES" ]; then
+            FILES="- The merge failed before it listed conflict files. Check the workflow log."$'\n'
+          fi
+          BODY=$(cat <<EOF
+          The automatic upstream sync could not merge ImranR98/Obtainium main into ${TARGET_BRANCH}.
+
+          - Upstream commit: https://github.com/ImranR98/Obtainium/commit/${UPSTREAM_SHA}
+          - Upstream short commit: ${UPSTREAM_SHORT}
+          - Target branch: ${TARGET_BRANCH}
+          - Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          Conflicting files:
+          ${FILES}
+          Resolve the conflict on ${TARGET_BRANCH} with a merge (do not rebase):
+
+          ~~~
+          git fetch origin ${TARGET_BRANCH}
+          git switch ${TARGET_BRANCH}
+          git pull --ff-only
+          git remote add upstream ${UPSTREAM_REPO}
+          git fetch upstream --tags
+          git merge --no-ff upstream/${UPSTREAM_BRANCH}
+          ~~~
+
+          Resolve the conflicts, stage files by path, and commit. Then run:
+
+          ~~~
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test --no-pub
+          node assets/translations/standardize.mjs
+          git diff --exit-code -- assets/translations
+          ~~~
+
+          This issue was opened by the upstream-sync workflow. Later runs skip this
+          upstream commit while this issue is open, and add a comment for a newer
+          upstream commit.
+          EOF
+          )
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title \
+            --jq '[.[] | select(.title | startswith("Upstream sync conflict")) | .number] | first // empty')
+          if [ -n "$EXISTING" ]; then
+            EXISTING_BODY=$(gh issue view "$EXISTING" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')
+            if [[ "$EXISTING_BODY" == *"$UPSTREAM_SHA"* ]]; then
+              echo "Conflict for $UPSTREAM_SHA is already reported in issue #$EXISTING."
+              exit 0
+            fi
+            gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+            echo "Added upstream commit $UPSTREAM_SHA to issue #$EXISTING."
+            exit 1
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync conflict with Obtainium ${UPSTREAM_SHORT}" --body "$BODY"
+          exit 1
+
+      - name: Keep .flutter pointer
+        if: success() && steps.merge.outputs.clean == 'true'
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet HEAD^1 HEAD -- .flutter; then
+            git restore --source=HEAD^1 --staged --worktree -- .flutter
+            git commit --amend --no-edit
+            echo "Kept the existing .flutter submodule pointer." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Set up Flutter
+        if: success() && steps.merge.outputs.clean == 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+
+      - name: Get packages
+        if: success() && steps.merge.outputs.clean == 'true'
+        run: flutter pub get
+
+      - name: Keep lockfile current
+        if: success() && steps.merge.outputs.clean == 'true'
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet -- pubspec.lock; then
+            git add pubspec.lock
+            git commit --amend --no-edit
+            echo "Updated pubspec.lock in the merge commit." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check translations
+        if: success() && steps.merge.outputs.clean == 'true'
+        run: |
+          set -euo pipefail
+          node assets/translations/standardize.mjs
+          git diff --exit-code -- assets/translations
+
+      - name: Analyze
+        if: success() && steps.merge.outputs.clean == 'true'
+        run: flutter analyze --no-pub
+
+      - name: Run tests
+        if: success() && steps.merge.outputs.clean == 'true'
+        run: flutter test --no-pub
+
+      - name: Push merge to main
+        id: push
+        if: success() && steps.merge.outputs.clean == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+          COMMIT_SHA=$(git rev-parse HEAD)
+          echo "Pushed $COMMIT_SHA to ${TARGET_BRANCH}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open review pull request
+        if: failure() && steps.merge.outputs.clean == 'true' && steps.push.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_SHA: ${{ steps.check.outputs.sha }}
+          UPSTREAM_SHORT: ${{ steps.check.outputs.short }}
+        run: |
+          set -euo pipefail
+          TITLE="Upstream sync needs review: Obtainium ${UPSTREAM_SHORT}"
+          EXISTING=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title | contains(\"Obtainium ${UPSTREAM_SHORT}\")) | .number] | first // empty")
+          if [ -n "$EXISTING" ]; then
+            echo "An upstream sync pull request already exists: #$EXISTING"
+            exit 0
+          fi
+          BRANCH="upstream-sync/obtainium-${UPSTREAM_SHORT}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push origin "HEAD:refs/heads/${BRANCH}"
+          BODY=$(cat <<EOF
+          The automatic upstream sync merged upstream Obtainium cleanly, but a check failed or the push to ${TARGET_BRANCH} was rejected. This pull request keeps the merge commit for review.
+
+          - Upstream commit: https://github.com/ImranR98/Obtainium/commit/${UPSTREAM_SHA}
+          - Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          Open the workflow run to see the failed step. Fix the problem on this branch, then merge this pull request into ${TARGET_BRANCH}. Do not rebase.
+          EOF
+          )
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "${TARGET_BRANCH}" --head "${BRANCH}" --title "$TITLE" --body "$BODY"
+          echo "Opened review pull request for $BRANCH." >> "$GITHUB_STEP_SUMMARY"

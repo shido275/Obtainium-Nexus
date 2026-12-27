@@ -3,10 +3,8 @@ import 'dart:io';
 
 import 'package:obtainium/core/logging/app_logger.dart';
 
-typedef SchedulerCommandRunner = Future<ProcessResult> Function(
-  String executable,
-  List<String> args,
-);
+typedef SchedulerCommandRunner =
+    Future<ProcessResult> Function(String executable, List<String> args);
 typedef SchedulerClock = DateTime Function();
 
 class DesktopBackgroundScheduler {
@@ -187,8 +185,9 @@ $args
       final service = 'obtainium-nexus-once-$uniqueName.service';
       await _systemdUserDir.create(recursive: true);
       final delaySeconds = delay.inSeconds.clamp(1, 86400);
-      await File('${_systemdUserDir.path}/$service')
-          .writeAsString(systemdServiceContents());
+      await File(
+        '${_systemdUserDir.path}/$service',
+      ).writeAsString(systemdServiceContents());
       await File('${_systemdUserDir.path}/$timer').writeAsString(
         '[Unit]\nDescription=Obtainium Nexus one-off task\n\n'
         '[Timer]\nOnActiveSec=${delaySeconds}s\nAccuracySec=1s\n'

@@ -8,8 +8,11 @@ import 'package:obtainium/components/dcl_warning_dialog.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/ui_widgets.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/platform/desktop_tray.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/nexus/platform/single_instance.dart';
+import 'package:obtainium/nexus/sources/custom_source_registry.dart';
+import 'package:obtainium/nexus/sources/custom_source_store.dart';
 import 'package:obtainium/pages/app.dart';
 import 'package:obtainium/pages/apps.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -68,6 +71,7 @@ class _HomePageState extends State<HomePage> {
         _commandSubscription = SingleInstance.defaultInstance.commands.listen((
           message,
         ) {
+          unawaited(DesktopTray.instance.showWindow());
           for (final part in message.split('\n')) {
             final uri = Uri.tryParse(part.trim());
             if (uri == null) continue;
@@ -131,8 +135,10 @@ class _HomePageState extends State<HomePage> {
           children: [
             Text(tr('documentationLinksNote')),
             const LinkText(
-              text: 'https://github.com/shido275/Obtainium-Nexus/blob/main/README.md',
-              url: 'https://github.com/shido275/Obtainium-Nexus/blob/main/README.md',
+              text:
+                  'https://github.com/shido275/Obtainium-Nexus/blob/main/README.md',
+              url:
+                  'https://github.com/shido275/Obtainium-Nexus/blob/main/README.md',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
           ],
@@ -225,6 +231,9 @@ class _HomePageState extends State<HomePage> {
     }
 
     Future<void> interpretLink(Uri uri) async {
+      if (NexusPlatform.isDesktop) {
+        unawaited(DesktopTray.instance.showWindow());
+      }
       final action = uri.host;
       final data =
           uri.queryParameters['url'] ??
@@ -354,6 +363,21 @@ class _HomePageState extends State<HomePage> {
             forceAll: targetId == null,
             specificIds: targetId != null ? [targetId] : null,
           );
+        } else if (action == 'custom-source' || action == 'customsource') {
+          final store = CustomSourceStore(directory: await getAppStorageDir());
+          final imported = await store.importFromDeepLink(uri.toString());
+          final sources = await store.list();
+          CustomSourceRegistry.instance.replaceAll(
+            sources
+                .where((source) => source.enabled)
+                .map((source) => source.definition),
+          );
+          if (mounted) {
+            showMessage(
+              tr('customSourceImported', args: [imported.length.toString()]),
+              context,
+            );
+          }
         } else {
           throw ObtainiumError(tr('unknown'));
         }
