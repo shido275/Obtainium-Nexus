@@ -57,13 +57,19 @@ jobs:
           cp ./sign.sh ./build/app/outputs/flutter-apk/
           ls -l ./build/app/outputs/flutter-apk/ ./build/nexus-android/
 
+      - name: Collect Android packages
+        run: |
+          mkdir -p build/nexus-android-packages
+          cp ./build/app/outputs/flutter-apk/* ./build/nexus-android-packages/
+          cp ./build/nexus-android/*.aab ./build/nexus-android-packages/
+          ls -l ./build/nexus-android-packages/
+
       - name: Save Unsigned Android packages as Action Artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android
           path: |
-            build/app/outputs/flutter-apk/*
-            build/nexus-android/*.aab
+            build/nexus-android-packages/*
 
   build-linux:
     runs-on: ubuntu-latest
