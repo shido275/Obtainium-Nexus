@@ -6,6 +6,11 @@ on:
       beta:
         type: boolean
         description: Is beta?
+  push:
+    branches:
+      - freebuff/6e909553c2e277a31b898317
+    paths:
+      - '.github/workflows/release.yml'
 
 jobs:
   build-android:
@@ -91,6 +96,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
@@ -160,6 +167,8 @@ jobs:
   release:
     needs: [build-android, build-linux, build-windows, build-macos, build-ios]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -183,14 +192,14 @@ jobs:
       - name: Create Tag
         uses: mathieudutour/github-tag-action@fcfbdceb3093f6d85a3b194740f8c6cec632f4e2 # v6.1
         with:
-          github_token: ${{ secrets.GH_ACCESS_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           custom_tag: "${{ steps.extract_version.outputs.tag }}"
           tag_prefix: ""
 
       - name: Create Draft Release
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
-          token: ${{ secrets.GH_ACCESS_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           tag: "${{ steps.extract_version.outputs.tag }}"
           prerelease: "${{ steps.extract_version.outputs.beta }}"
           draft: "true"
