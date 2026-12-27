@@ -138,13 +138,24 @@ jobs:
       - name: Build Windows packages
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $log = Join-Path $env:RUNNER_TEMP 'win-build.log'
+          function Show-Failure([string]$Label, [int]$Code) {
+            $tail = ((Get-Content -Path $log -Tail 25 -ErrorAction SilentlyContinue | Where-Object { $_.Trim() }) -join ' | ')
+            if ($tail.Length -gt 3000) { $tail = $tail.Substring($tail.Length - 3000) }
+            Write-Host "::error::$Label failed with exit code ${Code}: $tail"
+            exit $Code
+          }
           $pf86 = [Environment]::GetFolderPath('ProgramFilesX86')
           $env:PATH = "$env:PATH;$pf86\Inno Setup 6;$pf86\WiX Toolset v3.14\bin"
           if ($env:WIX) { $env:PATH = "$env:PATH;$(Join-Path $env:WIX 'bin')" }
-          flutter pub get
-          flutter build windows --release
+          flutter pub get 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'flutter pub get' $LASTEXITCODE }
+          flutter build windows --release 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'flutter build windows' $LASTEXITCODE }
           $bundle = (Resolve-Path "build/windows/x64/runner/Release").Path
-          Compress-Archive -Path "$bundle\*" -DestinationPath obtainium-nexus-windows-x64.zip
+          Compress-Archive -Path "$bundle\*" -DestinationPath obtainium-nexus-windows-x64.zip -Force
 
           $line = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$' | Select-Object -First 1).Matches[0].Groups[1].Value.Trim()
           $version = ($line -split '\+')[0]
@@ -152,19 +163,19 @@ jobs:
           $outDir = (Get-Location).Path
           $icon = (Resolve-Path "windows\runner\resources\app_icon.ico").Path
 
-          & ISCC.exe "/DAppVersion=$version" "/DBundleDir=$bundle" "/DOutDir=$outDir" "/DIconPath=$icon" "packaging\windows\obtainium-nexus.iss"
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          & ISCC.exe "/DAppVersion=$version" "/DBundleDir=$bundle" "/DOutDir=$outDir" "/DIconPath=$icon" "packaging\windows\obtainium-nexus.iss" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'Inno Setup' $LASTEXITCODE }
 
           $wixObj = Join-Path $outDir "build\wix"
           New-Item -ItemType Directory -Force -Path $wixObj | Out-Null
-          & heat.exe dir $bundle -cg AppFiles -ag -scom -sreg -sfrag -srd -dr INSTALLFOLDER -var var.SourceDir -out "$wixObj\Files.wxs"
-          if ($LASTEXITCODE -ne 0) { throw "heat failed with exit code $LASTEXITCODE" }
-          & candle.exe -arch x64 -ext WixUIExtension "-dSourceDir=$bundle" "-dIconPath=$icon" "-dAppVersion=$msiVersion" -out "$wixObj\obtainium-nexus.wixobj" "packaging\windows\obtainium-nexus.wxs"
-          if ($LASTEXITCODE -ne 0) { throw "candle failed with exit code $LASTEXITCODE" }
-          & candle.exe -arch x64 -ext WixUIExtension "-dSourceDir=$bundle" -out "$wixObj\Files.wixobj" "$wixObj\Files.wxs"
-          if ($LASTEXITCODE -ne 0) { throw "candle failed with exit code $LASTEXITCODE" }
-          & light.exe -ext WixUIExtension -cultures:en-us -out "$outDir\obtainium-nexus-windows-x64.msi" "$wixObj\obtainium-nexus.wixobj" "$wixObj\Files.wixobj"
-          if ($LASTEXITCODE -ne 0) { throw "light failed with exit code $LASTEXITCODE" }
+          & heat.exe dir $bundle -cg AppFiles -ag -scom -sreg -sfrag -srd -dr INSTALLFOLDER -var var.SourceDir -out "$wixObj\Files.wxs" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'heat.exe' $LASTEXITCODE }
+          & candle.exe -arch x64 -ext WixUIExtension "-dSourceDir=$bundle" "-dIconPath=$icon" "-dAppVersion=$msiVersion" -out "$wixObj\obtainium-nexus.wixobj" "packaging\windows\obtainium-nexus.wxs" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'candle.exe product' $LASTEXITCODE }
+          & candle.exe -arch x64 -ext WixUIExtension "-dSourceDir=$bundle" -out "$wixObj\Files.wixobj" "$wixObj\Files.wxs" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'candle.exe files' $LASTEXITCODE }
+          & light.exe -ext WixUIExtension -cultures:en-us -out "$outDir\obtainium-nexus-windows-x64.msi" "$wixObj\obtainium-nexus.wixobj" "$wixObj\Files.wixobj" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'light.exe' $LASTEXITCODE }
 
           Get-Item obtainium-nexus-windows-x64.zip, obtainium-nexus-windows-x64-setup.exe, obtainium-nexus-windows-x64.msi | Select-Object Name, Length
 
