@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Obtainium Nexus — Apps from the source, on every screen</title>
+  <meta name="description" content="Obtainium Nexus is a cross-platform fork of Obtainium with an AAB installer, encrypted sync, link checks, custom sources, a social feed and more.">
+  <meta name="theme-color" content="#1D0A4E">
+  <meta property="og:title" content="Obtainium Nexus">
+  <meta property="og:description" content="Apps from the source, on every screen. A cross-platform fork of Obtainium with a toolbox for sync, conversion, safety checks and more.">
+  <meta property="og:type" content="website">
+  <link rel="canonical" href="https://shido275.github.io/Obtainium-Nexus/">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="Obtainium Nexus home">
+        <img src="assets/icon.svg" width="36" height="36" alt="">
+        <span class="brand-word">Obtainium <span>Nexus</span></span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="#platforms">Platforms</a>
+        <a href="#toolbox">Toolbox</a>
+        <a href="#privacy">Privacy</a>
+        <a class="nav-cta" href="https://github.com/shido275/Obtainium-Nexus/releases">Releases</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-grid wrap">
+        <div class="hero-copy">
+          <p class="hero-kicker"><span class="pulse-dot" aria-hidden="true"></span> A cross-platform fork of Obtainium</p>
+          <h1 id="hero-title">
+            <span class="hero-line">Apps from the source,</span>
+            <span class="hero-line hero-line-accent">on every screen.</span>
+          </h1>
+          <p class="hero-lede">Obtainium Nexus keeps updates direct from the source and adds the tools to manage, sync, convert, and check what you install — on Android, Windows, macOS, Linux, and iOS.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="https://github.com/shido275/Obtainium-Nexus/releases">
+              Releases on GitHub
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10h11M11 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <a class="button button-quiet" href="https://github.com/shido275/Obtainium-Nexus">View the source</a>
+          </div>
+          <dl class="hero-facts">
+            <div>
+              <dt>Platforms</dt>
+              <dd>Android, Windows, macOS, Linux, iOS</dd>
+            </div>
+            <div>
+              <dt>Account</dt>
+              <dd>Not required</dd>
+            </div>
+            <div>
+              <dt>License</dt>
+              <dd>GPL-3.0</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="relay" role="img" aria-label="Sources such as GitHub, GitLab, custom JSON definitions and RSS feeds flow through Obtainium Nexus to five platforms.">
+          <div class="relay-glow" aria-hidden="true"></div>
+          <svg class="relay-rings" viewBox="0 0 520 520" aria-hidden="true">
+            <circle cx="260" cy="260" r="92" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="1.5"/>
+            <circle cx="260" cy="260" r="156" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="1.5"/>
+            <circle cx="260" cy="260" r="226" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="1.5" stroke-dasharray="2 10" stroke-linecap="round"/>
+            <path d="M 260 104 A 156 156 0 0 1 395 181" fill="none" stroke="#FFCF7A" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="395" cy="181" r="4" fill="#FFCF7A"/>
+          </svg>
+          <div class="relay-orbit" aria-hidden="true"><span></span></div>
+          <div class="relay-core">
+            <img src="assets/icon.svg" width="128" height="128" alt="">
+          </div>
+          <div class="relay-chip chip-github">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 6 3 12l5 6M16 6l5 6-5 6M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            GitHub
+          </div>
+          <div class="relay-chip chip-gitlab">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 4v6m0 0-4 5m4-5 4 5M5 10l3 9 4-4 4 4 3-9-3-6-4 3-4-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            GitLab
+          </div>
+          <div class="relay-chip chip-custom">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 5c-2 0-3 1-3 3v2c0 1-1 2-2 2 1 0 2 1 2 2v2c0 2 1 3 3 3M15 5c2 0 3 1 3 3v2c0 1 1 2 2 2-1 0-2 1-2 2v2c0 2-1 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            Custom JSON
+          </div>
+          <div class="relay-chip chip-rss">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 19a1 1 0 1 0 0 .01M5 12a7 7 0 0 1 7 7M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            RSS &amp; Atom
+          </div>
+          <div class="relay-foot" aria-hidden="true">Sources in. Updates out.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="platforms" id="platforms" aria-labelledby="platforms-title">
+      <div class="wrap platforms-grid">
+        <div class="platforms-intro">
+          <p class="section-kicker">Five platforms</p>
+          <h2 id="platforms-title">One library. Five places it can live.</h2>
+          <p class="section-lede">Nexus shares one update engine across phone and desktop. Install on Android, or send builds to your Windows, macOS, Linux, and iOS devices from the same source list.</p>
+        </div>
+        <ul class="platform-list">
+          <li>
+            <span class="platform-mark" aria-hidden="true"></span>
+            <div>
+              <h3>Android</h3>
+              <p>Standard and F-Droid flavors, Android TV support, and direct APK installs.</p>
+            </div>
+          </li>
+          <li>
+            <span class="platform-mark" aria-hidden="true"></span>
+            <div>
+              <h3>Windows</h3>
+              <p>Desktop app with tray support, login auto-start, ADB installs, and a system apps manager.</p>
+            </div>
+          </li>
+          <li>
+            <span class="platform-mark" aria-hidden="true"></span>
+            <div>
+              <h3>macOS</h3>
+              <p>Native shell with tray support, system app inventory, and the shared download tools.</p>
+            </div>
+          </li>
+          <li>
+            <span class="platform-mark" aria-hidden="true"></span>
+            <div>
+              <h3>Linux</h3>
+              <p>GTK app with tray support, download scheduling, and desktop auto-start.</p>
+            </div>
+          </li>
+          <li>
+            <span class="platform-mark" aria-hidden="true"></span>
+            <div>
+              <h3>iOS</h3>
+              <p>IPA hand-off to SideStore, AltStore, and Feather, plus AltStore repository support.</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="toolbox" id="toolbox" aria-labelledby="toolbox-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="section-kicker">Settings → Tools</p>
+          <h2 id="toolbox-title">More than an updater.</h2>
+          <p class="section-lede">Nexus puts a workbench of tools behind one menu. None of them need an account, and none of them install anything without your say-so.</p>
+        </header>
+
+        <div class="feature-stage">
+          <article class="feature feature-aab">
+            <div class="feature-copy">
+              <p class="feature-tag">Build &amp; install</p>
+              <h3>AAB Installer</h3>
+              <p>Turn an <code>.aab</code> bundle into signed split APKs on your device and install them. No ads, no Play Store, no desktop needed on Android.</p>
+              <ul class="ticks">
+                <li>Pure-Dart bundle conversion</li>
+                <li>Device-specific ABI, density and language splits</li>
+                <li>A local signing key that never leaves the device</li>
+              </ul>
+            </div>
+            <div class="feature-art aab-art" aria-hidden="true">
+              <div class="split-card">
+                <div class="split-source">
+                  <span class="file-pill">app.aab</span>
+                  <span class="split-arrow">→</span>
+                  <span class="split-label">splits</span>
+                </div>
+                <div class="split-stack">
+                  <div class="split-row"><span>base</span><em>universal</em></div>
+                  <div class="split-row"><span>arm64-v8a</span><em>ABI</em></div>
+                  <div class="split-row"><span>xxhdpi</span><em>density</em></div>
+                  <div class="split-row"><span>en</span><em>language</em></div>
+                </div>
+                <p class="split-sign">
+                  <svg viewBox="0 0 20 20" width="14" height="14"><rect x="4" y="9" width="12" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 9V6a3 3 0 0 1 6 0v3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                  Signed on device
+                </p>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature feature-sync">
+            <div class="feature-art sync-art" aria-hidden="true">
+              <div class="sync-card">
+                <div class="sync-doc">
+                  <div class="sync-doc-head">
+                    <svg viewBox="0 0 20 20" width="15" height="15"><rect x="4" y="9" width="12" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 9V6a3 3 0 0 1 6 0v3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                    <span>obtainium-nexus-sync.obtainium</span>
+                  </div>
+                  <span class="sync-line long"></span>
+                  <span class="sync-line medium"></span>
+                  <span class="sync-line short"></span>
+                  <span class="sync-line long"></span>
+                </div>
+                <div class="sync-dest">
+                  <span class="dest-chip active">Folder you own</span>
+                  <span class="dest-chip">Your WebDAV</span>
+                </div>
+                <p class="sync-caption">AES-256-GCM <span>·</span> passphrase kept in memory</p>
+              </div>
+            </div>
+            <div class="feature-copy">
+              <p class="feature-tag">Encrypted sync</p>
+              <h3>Your apps, on your storage.</h3>
+              <p>Keep app lists and settings in step across devices with one encrypted file. Put it in a folder you control, or connect your own WebDAV server. No Nexus account, no hosted database.</p>
+              <ul class="ticks">
+                <li>Local-first merge with conflicts and tombstones</li>
+                <li>Passphrase and WebDAV password stay in memory</li>
+                <li>Credentials never enter the sync file</li>
+              </ul>
+            </div>
+          </article>
+
+          <div class="feature-trio">
+            <article class="feature feature-small">
+              <p class="feature-tag">Check first</p>
+              <h3>Link finder</h3>
+              <p>Paste a page. Nexus checks HTTPS, redirects, domain age, and page signs, finds installers for your OS, and quarantines the file until checks pass.</p>
+              <p class="fine">Optional VirusTotal hash lookup. Hard blocks cannot be overridden.</p>
+            </article>
+            <article class="feature feature-small">
+              <p class="feature-tag">Follow releases</p>
+              <h3>Social feed</h3>
+              <p>RSS, Atom, and RDF posts in one place. GitHub and GitLab release feeds are on by default; add your own URLs and keep reading offline.</p>
+              <p class="fine">Cached entries stay available when a feed is down.</p>
+            </article>
+            <article class="feature feature-small">
+              <p class="feature-tag">Queue &amp; schedule</p>
+              <h3>Download manager</h3>
+              <p>Queue links, resume with segments, cap speed, and set a schedule. Batch links, clipboard watch, and desktop auto-start are built in.</p>
+              <p class="fine">The queue lives in JSON and survives restarts.</p>
+            </article>
+          </div>
+
+          <div class="feature-list">
+            <article>
+              <h3>Custom sources</h3>
+              <p>Describe a source in versioned JSON, test it in the app, and keep its hosts on a tight allow-list.</p>
+            </article>
+            <article>
+              <h3>APK ↔ AAB converter</h3>
+              <p>Best-effort conversion both ways on desktop, with signing key support and clear lossy warnings.</p>
+            </article>
+            <article>
+              <h3>System apps manager</h3>
+              <p>On Windows and macOS, see installed apps, check versions, launch or uninstall them, and link them to tracked apps.</p>
+            </article>
+            <article>
+              <h3>IPA hand-off &amp; refresh helper</h3>
+              <p>Save, share, or open IPAs in SideStore, AltStore, or Feather. A desktop helper tracks the 7-day refresh window.</p>
+            </article>
+            <article>
+              <h3>Optional cloud account</h3>
+              <p>Bring your own Supabase project for account sync and a read-only community catalog. Off by default.</p>
+            </article>
+            <article>
+              <h3>Import from Obtainium</h3>
+              <p>Export from Obtainium, import into Nexus, and keep both installed while you try the switch.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="privacy" id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap privacy-grid">
+        <div class="privacy-copy">
+          <p class="section-kicker">Yours by default</p>
+          <h2 id="privacy-title">No ads. No account. Your data stays with you.</h2>
+          <p>Obtainium Nexus talks to the sources you choose. Sync is optional and encrypted before it leaves your device: one file in a folder you own, or your own WebDAV server.</p>
+        </div>
+        <ul class="principles">
+          <li>
+            <strong>Local-first</strong>
+            <span>Apps, settings, and sync state live on your device.</span>
+          </li>
+          <li>
+            <strong>No account required</strong>
+            <span>Use Nexus without signing in. The Supabase cloud path is optional and uses your own project.</span>
+          </li>
+          <li>
+            <strong>No automatic installs</strong>
+            <span>Link finder keeps a file in quarantine unless checks pass and you release it.</span>
+          </li>
+          <li>
+            <strong>Open source</strong>
+            <span>GPL-3.0, forked from Obtainium by ImranR98. Read the code and the open checks on GitHub.</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="migration" aria-labelledby="migration-title">
+      <div class="wrap migration-inner">
+        <div>
+          <h2 id="migration-title">Already using Obtainium?</h2>
+          <p>Nexus installs beside it with its own app ID. Export your apps from Obtainium, import them into Nexus, and keep both until you are ready to switch.</p>
+        </div>
+        <a class="button button-outline-dark" href="https://github.com/ImranR98/Obtainium">See upstream Obtainium</a>
+      </div>
+    </section>
+
+    <section class="closing" aria-labelledby="closing-title">
+      <div class="wrap closing-inner">
+        <img class="closing-icon" src="assets/icon.svg" width="84" height="84" alt="">
+        <h2 id="closing-title">Put your apps back in your hands.</h2>
+        <p>Builds and source are on GitHub. Read the code, check the open items, or pick up a release.</p>
+        <div class="hero-actions closing-actions">
+          <a class="button button-primary" href="https://github.com/shido275/Obtainium-Nexus/releases">Releases on GitHub</a>
+          <a class="button button-quiet" href="https://github.com/shido275/Obtainium-Nexus">Browse the repository</a>
+        </div>
+        <p class="release-status" data-release-status role="status" aria-live="polite">Builds are published on GitHub Releases.</p>
+        <p class="closing-note">Nexus is in active development. Some desktop, iOS, and cloud paths still need real-device checks; open items live in the repository.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand brand-footer" href="#top" aria-label="Back to top">
+        <img src="assets/icon.svg" width="30" height="30" alt="">
+        <span class="brand-word">Obtainium <span>Nexus</span></span>
+      </a>
+      <p class="footer-note">Independent fork of <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> by ImranR98. GPL-3.0.</p>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="https://github.com/shido275/Obtainium-Nexus">Source</a>
+        <a href="https://github.com/shido275/Obtainium-Nexus/releases">Releases</a>
+        <a href="https://github.com/ImranR98/Obtainium">Upstream</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
