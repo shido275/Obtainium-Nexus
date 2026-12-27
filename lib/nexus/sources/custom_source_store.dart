@@ -496,7 +496,21 @@ class CustomSourceStore {
     bool overwriteExisting = false,
     CustomSourceSafetyPolicy policy = defaultCustomSourceImportPolicy,
   }) async {
-    final uri = _parseImportUri(url);
+    final trimmed = url.trim();
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed != null &&
+        CustomSourceImportLink.supportedSchemes.contains(
+          parsed.scheme.toLowerCase(),
+        )) {
+      return importFromDeepLink(
+        trimmed,
+        client: client,
+        downloader: downloader,
+        overwriteExisting: overwriteExisting,
+        policy: policy,
+      );
+    }
+    final uri = _parseImportUri(trimmed);
     final content = await _downloadJson(
       uri,
       client: client,
@@ -537,6 +551,47 @@ class CustomSourceStore {
         tr('customSourceErrorInvalidSourceUrl', args: [url]),
       );
     }
+    return _normalizeRawContentUri(uri);
+  }
+
+  static Uri _normalizeRawContentUri(Uri uri) {
+    final host = uri.host.toLowerCase();
+    final segments = uri.pathSegments;
+    if (host == 'github.com' &&
+        segments.length >= 5 &&
+        (segments[2] == 'blob' || segments[2] == 'raw')) {
+      return uri.replace(
+        scheme: 'https',
+        host: 'raw.githubusercontent.com',
+        pathSegments: [segments[0], segments[1], ...segments.sublist(3)],
+      );
+    }
+    if (host == 'gist.github.com' && segments.length == 2) {
+      return uri.replace(scheme: 'https', pathSegments: [...segments, 'raw']);
+    }
+    if (host == 'gitlab.com') {
+      final dash = segments.indexOf('-');
+      if (dash >= 0 &&
+          dash + 2 < segments.length &&
+          segments[dash + 1] == 'blob') {
+        return uri.replace(
+          scheme: 'https',
+          pathSegments: [
+            ...segments.sublist(0, dash + 1),
+            'raw',
+            ...segments.sublist(dash + 2),
+          ],
+        );
+      }
+    }
+    if (host == 'bitbucket.org' &&
+        segments.length >= 4 &&
+        segments[2] == 'src') {
+      return uri.replace(
+        scheme: 'https',
+        pathSegments: [segments[0], segments[1], 'raw', ...segments.sublist(3)],
+      );
+    }
     return uri;
   }
 
@@ -564,12 +619,22 @@ class CustomSourceStore {
   }
 
   List<CustomSourceDefinition> _decodeImportDefinitions(String jsonText) {
+    if (JsonReader.looksLikeHtml(jsonText)) {
+      throw CustomSourceStoreException(tr('customSourceErrorImportHtml'));
+    }
+    final text = JsonReader.normalizeText(jsonText);
     Object? decoded;
     try {
-      decoded = jsonDecode(jsonText);
+      decoded = jsonDecode(text);
     } on FormatException catch (e) {
+      final location = JsonReader.errorLocation(e, text);
       throw CustomSourceStoreException(
-        tr('customSourceErrorImportInvalidJson', args: [e.message]),
+        location == null
+            ? tr('customSourceErrorImportInvalidJson', args: [e.message])
+            : tr(
+                'customSourceErrorImportInvalidJsonAt',
+                args: [e.message, '${location.line}', '${location.column}'],
+              ),
       );
     }
     try {

@@ -6,37 +6,37 @@ const DEFAULT_CATEGORIES = [
         id: 'duplicate',
         title: 'Duplicate',
         description: 'Duplicate of an existing issue; close as duplicate and link the canonical issue.',
-        color: '#8b5cf6',
+        color: '#a78bfa',
     },
     {
         id: 'invalid',
         title: 'Invalid / not applicable',
         description: 'Expected behavior, an available setting, unsupported environment, or external cause; close as not planned.',
-        color: '#64748b',
+        color: '#8b98ab',
     },
     {
         id: 'needs-follow-up',
         title: 'Needs follow up',
         description: 'Not enough information to act; ask specific questions and keep open with needs follow up.',
-        color: '#b45309',
+        color: '#d9a25f',
     },
     {
         id: 'stale',
         title: 'Suggest close (stale)',
         description: 'Needs-follow-up issue with no relevant response for 8+ weeks; propose closing as stale.',
-        color: '#9a3412',
+        color: '#d08a63',
     },
     {
         id: 'valid-autonomous',
         title: 'Valid — autonomous',
         description: 'Valid issue with a localized, testable fix suitable for autonomous implementation.',
-        color: '#0c7a4b',
+        color: '#7fd3a3',
     },
     {
         id: 'valid-human',
         title: 'Valid — human',
         description: 'Valid issue needing a maintainer design/product/security decision or external dependency.',
-        color: '#1c5fc4',
+        color: '#8db8f2',
     },
 ]
 

@@ -18,6 +18,7 @@ import 'package:obtainium/nexus/platform/platform_services.dart';
 import 'package:obtainium/nexus/platform/single_instance.dart';
 import 'package:obtainium/nexus/sources/custom_source_registry.dart';
 import 'package:obtainium/nexus/sources/custom_source_store.dart';
+import 'package:obtainium/nexus/cloud/cloud_sync_provider.dart';
 import 'package:obtainium/nexus/sync/sync_provider.dart';
 import 'package:obtainium/pages/home.dart';
 import 'package:obtainium/theme.dart';
@@ -154,6 +155,10 @@ void main(List<String> args) async {
     settingsProvider: settingsProvider,
     appsProvider: appsProvider,
   );
+  final cloudSyncProvider = CloudSyncProvider(
+    settingsProvider: settingsProvider,
+    appsProvider: appsProvider,
+  );
   final np = NotificationsProvider();
   await np.initialize();
 
@@ -237,6 +242,7 @@ void main(List<String> args) async {
         ChangeNotifierProvider.value(value: appsProvider),
         ChangeNotifierProvider.value(value: settingsProvider),
         ChangeNotifierProvider.value(value: syncProvider),
+        ChangeNotifierProvider.value(value: cloudSyncProvider),
         Provider.value(value: np),
         Provider<SourceProvider>.value(value: sourceProvider),
       ],

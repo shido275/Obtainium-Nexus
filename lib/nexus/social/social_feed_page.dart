@@ -34,10 +34,10 @@ class SocialFeedPage extends StatefulWidget {
   final DateTime Function()? clock;
 
   @override
-  State<SocialFeedPage> createState() => _SocialFeedPageState();
+  State<SocialFeedPage> createState() => SocialFeedPageState();
 }
 
-class _SocialFeedPageState extends State<SocialFeedPage> {
+class SocialFeedPageState extends State<SocialFeedPage> {
   SocialFeedController? _controller;
   SocialFeedService? _ownedService;
   bool _initializing = true;
@@ -120,6 +120,12 @@ class _SocialFeedPageState extends State<SocialFeedPage> {
       AppLogger.warn('Social feed refresh failed: $e');
       _showSnack(tr('socialFeedRefreshFailed', args: ['$e']));
     }
+  }
+
+  Future<void> refresh() async {
+    final controller = _controller;
+    if (controller == null) return;
+    await _handleRefresh(controller);
   }
 
   Future<void> _openPost(SocialFeedEntry entry) async {

@@ -5,7 +5,6 @@ import 'package:android_intent_plus/android_intent.dart';
 import 'package:android_intent_plus/flag.dart';
 import 'package:android_package_manager/android_package_manager.dart';
 import 'package:archive/archive.dart' as archive;
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_archive/flutter_archive.dart';
@@ -21,6 +20,7 @@ import 'package:obtainium/installers/stock_installer.dart';
 import 'package:obtainium/installers/install_utils.dart';
 import 'package:obtainium/main.dart' show appNavigatorKey;
 import 'package:obtainium/nexus/install/desktop_install_flow.dart';
+import 'package:obtainium/nexus/platform/android_device_info.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/providers/external_install_bridge.dart';
@@ -1103,7 +1103,8 @@ extension AppsProviderInstall on AppsProvider {
   Future<void> moveObbFile(File file, String appId) async {
     if (!file.path.toLowerCase().endsWith('.obb')) return;
 
-    final sdkInt = (await DeviceInfoPlugin().androidInfo).version.sdkInt;
+    final sdkInt = await androidSdkInt();
+    if (sdkInt == null) return;
     if (sdkInt >= _androidApiLevelR) {
       try {
         final obbDir = await saf.openDocumentTree(
@@ -1185,8 +1186,7 @@ extension AppsProviderInstall on AppsProvider {
         appFileUrl = matching.first;
       }
     }
-    final List<String> archs =
-        (await DeviceInfoPlugin().androidInfo).supportedAbis;
+    final List<String> archs = await androidSupportedAbis();
     var apkAbis = const <String, List<String>>{};
     if (!pickAnyAsset &&
         urlsToSelectFrom.length > 1 &&

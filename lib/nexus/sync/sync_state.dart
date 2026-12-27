@@ -114,6 +114,7 @@ class SyncState {
     List<SyncConflict>? conflicts,
     this.lastRemoteRevision,
     this.lastSyncedAt,
+    this.ownerUserId,
   }) : apps = apps ?? {},
        settings = settings ?? {},
        conflicts = conflicts ?? [];
@@ -126,6 +127,7 @@ class SyncState {
   List<SyncConflict> conflicts;
   String? lastRemoteRevision;
   String? lastSyncedAt;
+  String? ownerUserId;
 
   SyncState copy() => SyncState(
     apps: Map<String, SyncBaseRecord>.from(apps),
@@ -133,6 +135,7 @@ class SyncState {
     conflicts: List<SyncConflict>.from(conflicts),
     lastRemoteRevision: lastRemoteRevision,
     lastSyncedAt: lastSyncedAt,
+    ownerUserId: ownerUserId,
   );
 
   Map<String, dynamic> toJson() {
@@ -146,6 +149,7 @@ class SyncState {
       'conflicts': conflicts.map((conflict) => conflict.toJson()).toList(),
       'lastRemoteRevision': lastRemoteRevision,
       'lastSyncedAt': lastSyncedAt,
+      if (ownerUserId != null) 'ownerUserId': ownerUserId,
     };
   }
 
@@ -185,6 +189,9 @@ class SyncState {
       conflicts: conflicts,
       lastRemoteRevision: json['lastRemoteRevision'] as String?,
       lastSyncedAt: json['lastSyncedAt'] as String?,
+      ownerUserId: json['ownerUserId'] is String
+          ? json['ownerUserId'] as String
+          : null,
     );
   }
 }

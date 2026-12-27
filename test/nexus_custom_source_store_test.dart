@@ -428,6 +428,75 @@ void main() {
       );
     });
 
+    test(
+      'normalizes web file pages to raw links and rejects HTML pages',
+      () async {
+        final store = newStore();
+        final requested = <String>[];
+        Future<String> downloader(Uri uri) async {
+          requested.add(uri.toString());
+          return jsonEncode(_definitionJson('raw-${requested.length}'));
+        }
+
+        await store.importFromUrl(
+          'https://github.com/acme/repo/blob/main/sources/demo.json',
+          downloader: downloader,
+        );
+        await store.importFromUrl(
+          'https://gitlab.com/group/project/-/blob/main/demo.json',
+          downloader: downloader,
+        );
+        await store.importFromUrl(
+          'https://gist.github.com/user/abcd1234',
+          downloader: downloader,
+        );
+        await store.importFromUrl(
+          'https://bitbucket.org/owner/repo/src/main/demo.json',
+          downloader: downloader,
+        );
+        expect(requested, [
+          'https://raw.githubusercontent.com/acme/repo/main/sources/demo.json',
+          'https://gitlab.com/group/project/-/raw/main/demo.json',
+          'https://gist.github.com/user/abcd1234/raw',
+          'https://bitbucket.org/owner/repo/raw/main/demo.json',
+        ]);
+
+        final htmlClient = MockClient(
+          (request) async => http.Response(
+            '<!DOCTYPE html><html><body>Not JSON</body></html>',
+            200,
+            headers: {'content-type': 'text/html'},
+          ),
+        );
+        await expectLater(
+          store.importFromUrl(
+            'https://sources.example.com/page.html',
+            client: htmlClient,
+          ),
+          _storeError('web page'),
+        );
+      },
+    );
+
+    test('accepts source links and UTF-8 BOM in import URL', () async {
+      final store = newStore();
+      final link = CustomSourceImportLink.linkForDefinition(
+        _definition('url-link-direct'),
+      );
+      final imported = await store.importFromUrl(link);
+      expect(imported.single.definition.id, 'url-link-direct');
+
+      final bom = await store.importJson(
+        '\uFEFF${jsonEncode(_definitionJson('bom-source'))}',
+      );
+      expect(bom.single.definition.id, 'bom-source');
+
+      await expectLater(
+        store.importJson('{\n  "id": }'),
+        _storeError('line 2'),
+      );
+    });
+
     test('round-trips data deep links and accepts the legacy scheme', () async {
       final store = newStore();
       final definition = _definition('linked', name: 'Linked Source');

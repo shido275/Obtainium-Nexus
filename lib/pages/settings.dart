@@ -18,6 +18,7 @@ import 'package:obtainium/main.dart';
 import 'package:obtainium/nexus/aab/aab_installer_page.dart';
 import 'package:obtainium/nexus/app_manager/system_apps_ui.dart';
 import 'package:obtainium/nexus/cloud/cloud_account_page.dart';
+import 'package:obtainium/nexus/cloud/cloud_sync_provider.dart';
 import 'package:obtainium/nexus/convert/convert_page.dart';
 import 'package:obtainium/nexus/downloads/downloads_page.dart';
 import 'package:obtainium/nexus/platform/desktop_tray.dart';
@@ -25,7 +26,6 @@ import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/nexus/safety/link_finder_page.dart';
 import 'package:obtainium/nexus/social/social_feed_page.dart';
 import 'package:obtainium/nexus/sources/custom_sources_page.dart';
-import 'package:obtainium/nexus/sync/sync_page.dart';
 import 'package:obtainium/pages/import_export.dart';
 import 'package:obtainium/pages/pinned_certificates.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -350,6 +350,10 @@ class _SettingsPageState extends State<SettingsPage> {
         .read<SourceProvider>()
         .sources
         .any((e) => e.sourceConfigSettingFormItems.isNotEmpty);
+    final showDesktopRail =
+        NexusPlatform.isDesktop &&
+        MediaQuery.sizeOf(context).width >= 1080 &&
+        !settingsProvider.isTV;
     final updateHealthAppCount = context
         .watch<AppsProvider>()
         .apps
@@ -404,13 +408,21 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 _settingsRow(
                   context,
-                  icon: Icons.sync,
-                  title: tr('sync'),
-                  onTap: () => _pushPage(
-                    context,
-                    title: tr('sync'),
-                    childBuilder: (_) => const SyncSection(),
-                  ),
+                  icon: Icons.cloud_outlined,
+                  title: tr('cloudSyncTitle'),
+                  subtitle: tr('cloudSyncSettingsSubtitle'),
+                  onTap: () {
+                    CloudSyncProvider? cloudSync;
+                    try {
+                      cloudSync = context.read<CloudSyncProvider>();
+                    } on ProviderNotFoundException {
+                      cloudSync = null;
+                    }
+                    _pushFullPage(
+                      context,
+                      CloudAccountPage(cloudSync: cloudSync),
+                    );
+                  },
                 ),
                 _settingsRow(
                   context,
@@ -474,13 +486,14 @@ class _SettingsPageState extends State<SettingsPage> {
                   onTap: () =>
                       _pushFullPage(context, const CustomSourcesPage()),
                 ),
-                _settingsRow(
-                  context,
-                  icon: Icons.dynamic_feed,
-                  title: tr('socialTitle'),
-                  subtitle: tr('socialSubtitle'),
-                  onTap: () => _pushFullPage(context, const SocialFeedPage()),
-                ),
+                if (!showDesktopRail)
+                  _settingsRow(
+                    context,
+                    icon: Icons.dynamic_feed,
+                    title: tr('socialTitle'),
+                    subtitle: tr('socialSubtitle'),
+                    onTap: () => _pushFullPage(context, const SocialFeedPage()),
+                  ),
                 _settingsRow(
                   context,
                   icon: Icons.swap_horiz_rounded,
@@ -519,13 +532,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     subtitle: tr('systemAppsSubtitle'),
                     onTap: () => _pushFullPage(context, const SystemAppsPage()),
                   ),
-                _settingsRow(
-                  context,
-                  icon: Icons.cloud_outlined,
-                  title: tr('cloudAccount'),
-                  subtitle: tr('cloudSubtitle'),
-                  onTap: () => _pushFullPage(context, const CloudAccountPage()),
-                ),
               ]),
             ),
           ],

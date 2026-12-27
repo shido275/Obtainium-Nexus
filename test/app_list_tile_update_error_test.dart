@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/components/app_list_tile.dart';
 import 'package:obtainium/main.dart';
 import 'package:obtainium/models/app.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
@@ -48,6 +49,8 @@ void main() {
     WidgetTester tester, {
     bool scrollAway = false,
   }) async {
+    NexusPlatform.debugOsOverride = NexusOs.android;
+    addTearDown(() => NexusPlatform.debugOsOverride = null);
     SharedPreferences.setMockInitialValues({'tactileFeedbackEnabled': false});
     final settings = SettingsProvider()
       ..prefs = await SharedPreferences.getInstance();

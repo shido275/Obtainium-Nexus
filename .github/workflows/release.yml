@@ -6,6 +6,11 @@ on:
       beta:
         type: boolean
         description: Is beta?
+      tag:
+        type: string
+        description: Release tag (defaults to v<version>)
+        required: false
+        default: ''
 
 jobs:
   build-android:
@@ -32,26 +37,33 @@ jobs:
         run: |
           git submodule update --init --recursive
 
-      - name: Build APKs
+      - name: Build APKs and AAB
         run: |
           flutter pub get
           # TODO: Remove once Flutter's libdartjni.so no longer embeds a non-reproducible build ID
           sed -i -e 's/-Wl,/-Wl,--build-id=none,/' ${PUB_CACHE:-$HOME/.pub-cache}/hosted/*/jni-*/src/CMakeLists.txt
           # No key.properties exists in CI, so build.gradle.kts already sets
-          # signingConfig = null and produces unsigned APKs (signing happens
+          # signingConfig = null and produces unsigned APKs and AAB (signing happens
           # separately in the sign.sh script).
           flutter build apk --flavor normal && flutter build apk --split-per-abi --flavor normal
           for file in build/app/outputs/flutter-apk/app-*normal*.apk*; do mv "$file" "${file//-normal/}"; done
+          flutter build appbundle --flavor normal
+          AAB=$(find build/app/outputs/bundle -type f -name '*.aab' | head -n 1)
+          test -n "$AAB"
+          mkdir -p build/nexus-android
+          cp "$AAB" build/nexus-android/app-release.aab
           flutter build apk --flavor fdroid -t lib/main_fdroid.dart && flutter build apk --split-per-abi --flavor fdroid -t lib/main_fdroid.dart
           rm -f ./build/app/outputs/flutter-apk/*.sha1
           cp ./sign.sh ./build/app/outputs/flutter-apk/
-          ls -l ./build/app/outputs/flutter-apk/
+          ls -l ./build/app/outputs/flutter-apk/ ./build/nexus-android/
 
-      - name: Save Unsigned APKs as Action Artifacts
+      - name: Save Unsigned Android packages as Action Artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android
-          path: build/app/outputs/flutter-apk/*
+          path: |
+            build/app/outputs/flutter-apk/*
+            build/nexus-android/*.aab
 
   build-linux:
     runs-on: ubuntu-latest
@@ -67,24 +79,25 @@ jobs:
           java-version: '21'
 
       - name: Install Linux build dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev desktop-file-utils rpm libarchive-tools squashfs-tools zstd
 
-      - name: Build Linux package
+      - name: Build Linux packages
         run: |
           flutter pub get
           flutter build linux --release
-          mkdir -p dist/obtainium-nexus-linux-x64/share/applications
-          mkdir -p dist/obtainium-nexus-linux-x64/share/icons/hicolor/256x256/apps
-          cp -r build/linux/x64/release/bundle/* dist/obtainium-nexus-linux-x64/
-          cp linux/data/io.github.shido275.obtainiumnexus.desktop dist/obtainium-nexus-linux-x64/share/applications/
-          cp linux/data/io.github.shido275.obtainiumnexus.png dist/obtainium-nexus-linux-x64/share/icons/hicolor/256x256/apps/
-          tar -czf obtainium-nexus-linux-x64.tar.gz -C dist obtainium-nexus-linux-x64
+          VERSION=$(grep -oP '^version: [^\+]+' pubspec.yaml | tail -c +10)
+          bash packaging/linux/package.sh "$VERSION" build/linux/x64/release/bundle dist
 
-      - name: Save Linux package as Action Artifact
+      - name: Save Linux packages as Action Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux
-          path: obtainium-nexus-linux-x64.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/*.AppImage
 
   build-windows:
     runs-on: windows-latest
@@ -101,18 +114,68 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Build Windows package
+      - name: Locate Windows installer tools
         shell: pwsh
         run: |
+          $pf86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $toolDirs = @("$pf86\Inno Setup 6", "$pf86\WiX Toolset v3.14\bin")
+          if ($env:WIX) { $toolDirs += (Join-Path $env:WIX 'bin') }
+          $env:PATH = "$env:PATH;$($toolDirs -join ';')"
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Get-Command heat.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset -y --no-progress
+          }
+          foreach ($dir in $toolDirs) {
+            if (Test-Path $dir) { Add-Content -Path $env:GITHUB_PATH -Value $dir }
+          }
+          $env:PATH = "$env:PATH;$($toolDirs -join ';')"
+          $tools = Get-Command ISCC.exe, heat.exe, candle.exe, light.exe -ErrorAction SilentlyContinue
+          if (@($tools).Count -lt 4) { throw 'Inno Setup or WiX tools are missing' }
+          $tools | Select-Object Name, Source
+
+      - name: Build Windows packages
+        shell: pwsh
+        run: |
+          $pf86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $env:PATH = "$env:PATH;$pf86\Inno Setup 6;$pf86\WiX Toolset v3.14\bin"
+          if ($env:WIX) { $env:PATH = "$env:PATH;$(Join-Path $env:WIX 'bin')" }
           flutter pub get
           flutter build windows --release
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath obtainium-nexus-windows-x64.zip
+          $bundle = (Resolve-Path "build/windows/x64/runner/Release").Path
+          Compress-Archive -Path "$bundle\*" -DestinationPath obtainium-nexus-windows-x64.zip
 
-      - name: Save Windows package as Action Artifact
+          $line = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$' | Select-Object -First 1).Matches[0].Groups[1].Value.Trim()
+          $version = ($line -split '\+')[0]
+          $msiVersion = ($version -split '-')[0]
+          $outDir = (Get-Location).Path
+          $icon = (Resolve-Path "windows\runner\resources\app_icon.ico").Path
+
+          & ISCC.exe "/DAppVersion=$version" "/DBundleDir=$bundle" "/DOutDir=$outDir" "/DIconPath=$icon" "packaging\windows\obtainium-nexus.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+          $wixObj = Join-Path $outDir "build\wix"
+          New-Item -ItemType Directory -Force -Path $wixObj | Out-Null
+          & heat.exe dir $bundle -cg AppFiles -ag -scom -sreg -sfrag -srd -dr INSTALLFOLDER -var var.SourceDir -out "$wixObj\Files.wxs"
+          if ($LASTEXITCODE -ne 0) { throw "heat failed with exit code $LASTEXITCODE" }
+          & candle.exe -arch x64 -ext WixUIExtension "-dSourceDir=$bundle" "-dIconPath=$icon" "-dAppVersion=$msiVersion" -out "$wixObj\obtainium-nexus.wixobj" "packaging\windows\obtainium-nexus.wxs"
+          if ($LASTEXITCODE -ne 0) { throw "candle failed with exit code $LASTEXITCODE" }
+          & candle.exe -arch x64 -ext WixUIExtension "-dSourceDir=$bundle" -out "$wixObj\Files.wixobj" "$wixObj\Files.wxs"
+          if ($LASTEXITCODE -ne 0) { throw "candle failed with exit code $LASTEXITCODE" }
+          & light.exe -ext WixUIExtension -cultures:en-us -out "$outDir\obtainium-nexus-windows-x64.msi" "$wixObj\obtainium-nexus.wixobj" "$wixObj\Files.wixobj"
+          if ($LASTEXITCODE -ne 0) { throw "light failed with exit code $LASTEXITCODE" }
+
+          Get-Item obtainium-nexus-windows-x64.zip, obtainium-nexus-windows-x64-setup.exe, obtainium-nexus-windows-x64.msi | Select-Object Name, Length
+
+      - name: Save Windows packages as Action Artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
-          path: obtainium-nexus-windows-x64.zip
+          path: |
+            obtainium-nexus-windows-x64.zip
+            obtainium-nexus-windows-x64-setup.exe
+            obtainium-nexus-windows-x64.msi
 
   build-macos:
     runs-on: macos-26-intel
@@ -123,18 +186,29 @@ jobs:
         with:
           channel: stable
 
-      - name: Build macOS package
+      - name: Build macOS packages
         run: |
           flutter pub get
           flutter build macos --release
           ARCH=$(uname -m)
-          ditto -c -k --keepParent "build/macos/Build/Products/Release/Obtainium Nexus.app" "obtainium-nexus-macos-${ARCH}.zip"
+          APP="build/macos/Build/Products/Release/Obtainium Nexus.app"
+          ditto -c -k --keepParent "$APP" "obtainium-nexus-macos-${ARCH}.zip"
+          DMG_STAGE="build/dmg"
+          rm -rf "$DMG_STAGE"
+          mkdir -p "$DMG_STAGE"
+          ditto "$APP" "$DMG_STAGE/Obtainium Nexus.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create -volname "Obtainium Nexus" -srcfolder "$DMG_STAGE" -ov -format UDZO "obtainium-nexus-macos-${ARCH}.dmg"
+          hdiutil verify "obtainium-nexus-macos-${ARCH}.dmg"
+          ls -lh obtainium-nexus-macos-${ARCH}.zip obtainium-nexus-macos-${ARCH}.dmg
 
-      - name: Save macOS package as Action Artifact
+      - name: Save macOS packages as Action Artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos
-          path: obtainium-nexus-macos-*.zip
+          path: |
+            obtainium-nexus-macos-*.zip
+            obtainium-nexus-macos-*.dmg
 
   build-ios:
     runs-on: macos-26-intel
@@ -170,12 +244,14 @@ jobs:
 
       - name: Extract Version
         id: extract_version
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           VERSION=$(grep -oP "^version: [^\+]+" pubspec.yaml | tail -c +10)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           if [ ${{ inputs.beta }} == true ]; then BETA=true; else BETA=false; fi
           echo "beta=$BETA" >> $GITHUB_OUTPUT
-          TAG="v$VERSION"
+          TAG="${RELEASE_TAG:-v$VERSION}"
           echo "tag=$TAG" >> $GITHUB_OUTPUT
 
       - name: Download Action Artifacts
@@ -201,6 +277,14 @@ jobs:
           generateReleaseNotes: true
           artifacts: |
             dist/*.apk
+            dist/*.aab
             dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/*.AppImage
             dist/*.zip
+            dist/*.msi
+            dist/*.exe
+            dist/*.dmg
             dist/*.ipa

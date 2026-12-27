@@ -8,11 +8,14 @@ import 'package:obtainium/components/dcl_warning_dialog.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/ui_widgets.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/platform/desktop_navigation_rail.dart';
 import 'package:obtainium/nexus/platform/desktop_tray.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/nexus/platform/single_instance.dart';
 import 'package:obtainium/nexus/sources/custom_source_registry.dart';
 import 'package:obtainium/nexus/sources/custom_source_store.dart';
+import 'package:obtainium/nexus/cloud/cloud_sync_provider.dart';
+import 'package:obtainium/nexus/social/social_feed_page.dart';
 import 'package:obtainium/pages/app.dart';
 import 'package:obtainium/pages/apps.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -45,6 +48,10 @@ class _HomePageState extends State<HomePage> {
   bool _providersInitialized = false;
 
   final GlobalKey<AppsPageState> appsPageKey = GlobalKey<AppsPageState>();
+  final GlobalKey<SocialFeedPageState> socialFeedPageKey =
+      GlobalKey<SocialFeedPageState>();
+  bool _showSocialFeed = false;
+  bool _socialFeedOpened = false;
   String? selectedAppId;
   bool appsSelecting = false;
 
@@ -64,6 +71,11 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      try {
+        unawaited(context.read<CloudSyncProvider>().initialize());
+      } on ProviderNotFoundException {
+        AppLogger.warn('Cloud sync provider is not available');
+      }
       await showWelcomeDialogs();
       if (!mounted) return;
       unawaited(initDeepLinks());
@@ -85,8 +97,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   void selectApp(String appId) {
-    selectedAppId = appId;
-    setState(() {});
+    setState(() {
+      selectedAppId = appId;
+      _showSocialFeed = false;
+    });
   }
 
   void clearSelectedApp() {
@@ -222,6 +236,11 @@ class _HomePageState extends State<HomePage> {
     }
 
     Future<void> goToExistingApp(String appId) async {
+      if (_showSocialFeed && mounted) {
+        setState(() {
+          _showSocialFeed = false;
+        });
+      }
       await waitUntil(
         () => appsPageKey.currentState != null,
         interval: const Duration(milliseconds: 100),
@@ -452,16 +471,54 @@ class _HomePageState extends State<HomePage> {
 
     void onRefreshPressed() {
       settingsProvider.selectionClick();
-      appsPageKey.currentState?.refreshIndicatorKey.currentState?.show();
+      if (_showSocialFeed) {
+        final feedState = socialFeedPageKey.currentState;
+        if (feedState != null) unawaited(feedState.refresh());
+      } else {
+        appsPageKey.currentState?.refreshIndicatorKey.currentState?.show();
+      }
     }
 
     void onSearchPressed() {
+      if (_showSocialFeed) return;
       appsPageKey.currentState?.searchFocusNode.requestFocus();
     }
 
     void onActionsPressed() {
       settingsProvider.selectionClick();
       appsPageKey.currentState?.showSelectedAppActions();
+    }
+
+    void onFeedPressed() {
+      settingsProvider.selectionClick();
+      setState(() {
+        _showSocialFeed = true;
+        _socialFeedOpened = true;
+        selectedAppId = null;
+      });
+    }
+
+    void onAppsPressed() {
+      settingsProvider.selectionClick();
+      setState(() {
+        _showSocialFeed = false;
+        selectedAppId = null;
+      });
+    }
+
+    void onDesktopNavSelected(NexusDesktopNavItem item) {
+      switch (item) {
+        case NexusDesktopNavItem.feed:
+          onFeedPressed();
+        case NexusDesktopNavItem.apps:
+          onAppsPressed();
+        case NexusDesktopNavItem.add:
+          onAddPressed();
+        case NexusDesktopNavItem.refresh:
+          onRefreshPressed();
+        case NexusDesktopNavItem.settings:
+          pushSettings();
+      }
     }
 
     // Use the same extended (icon + label) FABs on every layout, so the
@@ -530,6 +587,17 @@ class _HomePageState extends State<HomePage> {
               child: content,
             ),
           );
+    if (_socialFeedOpened) {
+      final appsBody = body;
+      body = IndexedStack(
+        index: _showSocialFeed ? 0 : 1,
+        sizing: StackFit.expand,
+        children: [
+          SocialFeedPage(key: socialFeedPageKey),
+          appsBody,
+        ],
+      );
+    }
     final showDesktopRail =
         NexusPlatform.isDesktop &&
         layoutWidth >= 1080 &&
@@ -537,39 +605,11 @@ class _HomePageState extends State<HomePage> {
     if (showDesktopRail) {
       body = Row(
         children: [
-          NavigationRail(
-            selectedIndex: 0,
-            labelType: NavigationRailLabelType.all,
-            onDestinationSelected: (index) {
-              switch (index) {
-                case 1:
-                  onAddPressed();
-                case 2:
-                  onRefreshPressed();
-                case 3:
-                  pushSettings();
-                default:
-                  clearSelectedApp();
-              }
-            },
-            destinations: [
-              NavigationRailDestination(
-                icon: const Icon(Icons.apps_rounded),
-                label: Text(tr('appsString')),
-              ),
-              NavigationRailDestination(
-                icon: const Icon(Icons.add_rounded),
-                label: Text(tr('add')),
-              ),
-              NavigationRailDestination(
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(tr('refresh')),
-              ),
-              NavigationRailDestination(
-                icon: const Icon(Icons.settings_outlined),
-                label: Text(tr('settings')),
-              ),
-            ],
+          NexusDesktopNavigationRail(
+            selectedItem: _showSocialFeed
+                ? NexusDesktopNavItem.feed
+                : NexusDesktopNavItem.apps,
+            onSelected: onDesktopNavSelected,
           ),
           const VerticalDivider(width: 1),
           Expanded(child: body),
@@ -605,7 +645,7 @@ class _HomePageState extends State<HomePage> {
       child: Scaffold(
         backgroundColor: Theme.of(context).colorScheme.surface,
         body: body,
-        floatingActionButton: useTwoPane ? null : fab,
+        floatingActionButton: (useTwoPane || _showSocialFeed) ? null : fab,
       ),
     );
     if (!NexusPlatform.isDesktop) return page;

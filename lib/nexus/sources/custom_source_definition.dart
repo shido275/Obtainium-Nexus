@@ -413,9 +413,12 @@ class CustomSourceDefinition {
       : jsonEncode(toJson());
 
   static CustomSourceDefinition decode(String source) {
+    if (JsonReader.looksLikeHtml(source)) {
+      throw CustomSourceDefinitionException(tr('customSourceErrorImportHtml'));
+    }
     final dynamic decoded;
     try {
-      decoded = jsonDecode(source);
+      decoded = jsonDecode(JsonReader.normalizeText(source));
     } on FormatException catch (e) {
       throw CustomSourceDefinitionException(
         tr('customSourceErrorInvalidJson', args: [e.message]),

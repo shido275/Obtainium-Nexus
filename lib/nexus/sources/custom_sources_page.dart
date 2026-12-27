@@ -8,6 +8,7 @@ import 'package:obtainium/components/ui_widgets.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/nexus/sources/custom_source_definition.dart';
 import 'package:obtainium/nexus/sources/custom_source_errors.dart';
+import 'package:obtainium/nexus/sources/custom_source_json.dart';
 import 'package:obtainium/nexus/sources/custom_source_registry.dart';
 import 'package:obtainium/nexus/sources/custom_source_store.dart';
 import 'package:obtainium/nexus/sources/custom_source_tester.dart';
@@ -753,9 +754,12 @@ class _CustomSourceEditorPageState extends State<_CustomSourceEditorPage> {
   }
 
   CustomSourceDefinition _parse() {
+    if (JsonReader.looksLikeHtml(_controller.text)) {
+      throw CustomSourceDefinitionException(tr('customSourceErrorImportHtml'));
+    }
     Object? decoded;
     try {
-      decoded = jsonDecode(_controller.text);
+      decoded = jsonDecode(JsonReader.normalizeText(_controller.text));
     } on FormatException catch (e) {
       throw CustomSourceDefinitionException(
         tr('customSourceErrorInvalidJson', args: [e.message]),

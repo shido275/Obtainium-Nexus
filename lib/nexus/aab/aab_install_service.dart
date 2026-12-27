@@ -1,10 +1,10 @@
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:obtainium/nexus/aab/aab_converter.dart';
 import 'package:obtainium/nexus/aab/aab_models.dart';
 import 'package:obtainium/nexus/aab/aab_signing.dart';
+import 'package:obtainium/nexus/platform/android_device_info.dart';
 
 class AabProbedDevice {
   final AabDeviceProfile profile;
@@ -32,12 +32,16 @@ class AabInstallService {
       Isolate.run(() => inspectAabBundle(path));
 
   Future<AabProbedDevice> probeDevice() async {
-    final info = await DeviceInfoPlugin().androidInfo;
-    final features = List<String>.unmodifiable(info.systemFeatures);
+    final info = await androidDeviceInfo();
+    final features = info == null
+        ? const <String>[]
+        : List<String>.unmodifiable(info.systemFeatures);
     return AabProbedDevice(
       profile: AabDeviceProfile(
-        sdk: info.version.sdkInt,
-        abis: List<String>.unmodifiable(info.supportedAbis),
+        sdk: info?.version.sdkInt ?? 0,
+        abis: info == null
+            ? const <String>[]
+            : List<String>.unmodifiable(info.supportedAbis),
         hasFeature: (name, version) => features.contains(name),
       ),
       features: features,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -8,6 +9,7 @@ import 'package:obtainium/components/ui_widgets.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/nexus/cloud/cloud.dart';
 import 'package:obtainium/nexus/cloud/cloud_account_ui_helpers.dart';
+import 'package:obtainium/nexus/sync/sync_state.dart';
 import 'package:obtainium/providers/apps_provider.dart' show getAppStorageDir;
 import 'package:obtainium/theme.dart';
 
@@ -32,6 +34,7 @@ class CloudAccountPage extends StatefulWidget {
     this.configStore,
     this.initialConfig,
     this.redirectTo,
+    this.cloudSync,
   });
 
   final CloudAccountService? accountService;
@@ -40,6 +43,7 @@ class CloudAccountPage extends StatefulWidget {
   final CloudConfigStore? configStore;
   final SupabaseConfig? initialConfig;
   final String? redirectTo;
+  final CloudSyncProvider? cloudSync;
 
   @override
   State<CloudAccountPage> createState() => _CloudAccountPageState();
@@ -74,16 +78,26 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
   String? _urlError;
   String? _keyError;
   String? _catalogError;
+  bool _eraseArmed = false;
+  bool _useAccountArmed = false;
+  bool _resolvingAccount = false;
+  bool _controllerSignedIn = false;
 
   @override
   void initState() {
     super.initState();
-    _configStore = widget.configStore;
-    unawaited(_initialize());
+    if (widget.cloudSync != null) {
+      widget.cloudSync!.addListener(_onCloudSyncChanged);
+      unawaited(_initializeController());
+    } else {
+      _configStore = widget.configStore;
+      unawaited(_initialize());
+    }
   }
 
   @override
   void dispose() {
+    widget.cloudSync?.removeListener(_onCloudSyncChanged);
     _projectUrlController.dispose();
     _anonKeyController.dispose();
     _emailController.dispose();
@@ -92,6 +106,48 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
     _searchController.dispose();
     _ownedClient?.close();
     super.dispose();
+  }
+
+  void _onCloudSyncChanged() {
+    if (!mounted) return;
+    final cloud = widget.cloudSync!;
+    final signedIn = cloud.isSignedIn;
+    final changed = signedIn != _controllerSignedIn;
+    _controllerSignedIn = signedIn;
+    setState(() {
+      _config = cloud.config;
+      _service = cloud.service;
+    });
+    if (changed) unawaited(_loadCatalog());
+  }
+
+  Future<void> _initializeController() async {
+    final cloud = widget.cloudSync!;
+    try {
+      await cloud.initialize();
+    } catch (error, stack) {
+      AppLogger.error(
+        error,
+        stackTrace: stack,
+        message: 'Failed to initialize cloud sync',
+      );
+    }
+    if (!mounted) return;
+    final config = cloud.config;
+    _controllerSignedIn = cloud.isSignedIn;
+    setState(() {
+      _loading = false;
+      _config = config;
+      _service = cloud.service;
+      if (config != null) {
+        _projectUrlController.text = config.projectUrl;
+        _anonKeyController.text = config.anonKey;
+      }
+      if (cloud.lastError != null) {
+        _errorMessage = tr('cloudSyncErrorDetail', args: [cloud.lastError!]);
+      }
+    });
+    await _loadCatalog();
   }
 
   Future<CloudConfigStore> _resolveConfigStore() async {
@@ -246,6 +302,38 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       });
       return;
     }
+    final cloud = widget.cloudSync;
+    if (cloud != null) {
+      setState(() {
+        _savingConfig = true;
+      });
+      try {
+        await cloud.saveConfig(config);
+        if (!mounted) return;
+        _controllerSignedIn = cloud.isSignedIn;
+        setState(() {
+          _config = cloud.config;
+          _service = cloud.service;
+          _projectUrlController.text = config.projectUrl;
+          _anonKeyController.text = config.anonKey;
+          _savingConfig = false;
+          _statusMessage = tr('cloudConfigSaved');
+        });
+        await _loadCatalog();
+      } catch (error, stack) {
+        AppLogger.error(
+          error,
+          stackTrace: stack,
+          message: 'Failed to save cloud connection settings',
+        );
+        if (!mounted) return;
+        setState(() {
+          _savingConfig = false;
+          _errorMessage = _describeError(error);
+        });
+      }
+      return;
+    }
     setState(() {
       _savingConfig = true;
     });
@@ -341,7 +429,8 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
   }
 
   Future<void> _sendCode() async {
-    final service = _service;
+    final cloud = widget.cloudSync;
+    final service = cloud?.service ?? _service;
     if (service == null) return;
     final email = _emailController.text.trim();
     if (email.isEmpty ||
@@ -362,7 +451,11 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       _statusMessage = null;
     });
     try {
-      await service.requestEmailCode(email, redirectTo: widget.redirectTo);
+      if (cloud != null) {
+        await cloud.requestEmailCode(email, redirectTo: widget.redirectTo);
+      } else {
+        await service.requestEmailCode(email, redirectTo: widget.redirectTo);
+      }
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -379,7 +472,8 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
   }
 
   Future<void> _verifyCode() async {
-    final service = _service;
+    final cloud = widget.cloudSync;
+    final service = cloud?.service ?? _service;
     if (service == null) return;
     final email = _emailController.text.trim();
     final token = _codeController.text.trim();
@@ -397,7 +491,11 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       _statusMessage = null;
     });
     try {
-      await service.verifyEmailCode(email: email, token: token);
+      if (cloud != null) {
+        await cloud.verifyEmailCode(email: email, token: token);
+      } else {
+        await service.verifyEmailCode(email: email, token: token);
+      }
       if (!mounted) return;
       _codeController.clear();
       setState(() {
@@ -416,7 +514,8 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
   }
 
   Future<void> _completeCallback() async {
-    final service = _service;
+    final cloud = widget.cloudSync;
+    final service = cloud?.service ?? _service;
     if (service == null) return;
     final raw = _callbackController.text.trim();
     AuthCallback? callback;
@@ -440,7 +539,11 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       _statusMessage = null;
     });
     try {
-      await service.completeAuthCallback(callback);
+      if (cloud != null) {
+        await cloud.completeAuthCallback(callback);
+      } else {
+        await service.completeAuthCallback(callback);
+      }
       if (!mounted) return;
       _callbackController.clear();
       setState(() {
@@ -522,8 +625,99 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
     }
   }
 
+  Future<void> _signOut() async {
+    final cloud = widget.cloudSync;
+    if (cloud == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+      _statusMessage = null;
+      _eraseArmed = false;
+      _useAccountArmed = false;
+    });
+    try {
+      await cloud.signOutAllDevices();
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _statusMessage = tr('cloudSignedOut');
+      });
+      await _loadCatalog();
+    } catch (error) {
+      AppLogger.warn('Cloud sign-out failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMessage = _describeError(error);
+      });
+    }
+  }
+
+  Future<void> _eraseCloudCopy() async {
+    final cloud = widget.cloudSync;
+    if (cloud == null || _busy) return;
+    if (!_eraseArmed) {
+      setState(() {
+        _eraseArmed = true;
+        _errorMessage = null;
+        _statusMessage = null;
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+      _statusMessage = null;
+    });
+    try {
+      await cloud.eraseCloudCopy();
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _eraseArmed = false;
+        _statusMessage = tr('cloudSyncCloudCopyErased');
+      });
+      await _loadCatalog();
+    } catch (error) {
+      AppLogger.warn('Cloud copy erase failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _eraseArmed = false;
+        _errorMessage = tr('cloudSyncEraseFailed');
+      });
+    }
+  }
+
+  Future<void> _resolveOtherAccount({required bool keepLocal}) async {
+    final cloud = widget.cloudSync;
+    if (cloud == null || _resolvingAccount) return;
+    setState(() {
+      _resolvingAccount = true;
+      _errorMessage = null;
+      _statusMessage = null;
+    });
+    try {
+      await cloud.resolveOtherAccount(keepLocal: keepLocal);
+      if (!mounted) return;
+      setState(() {
+        _resolvingAccount = false;
+        _useAccountArmed = false;
+      });
+    } catch (error) {
+      AppLogger.warn('Cloud account merge choice failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _resolvingAccount = false;
+        _useAccountArmed = false;
+        _errorMessage = _describeError(error);
+      });
+    }
+  }
+
   Future<void> _deleteAccount() async {
-    final service = _service;
+    final cloud = widget.cloudSync;
+    final service = cloud?.service ?? _service;
     if (service == null || _busy) return;
     final confirmed = await _confirm(
       title: tr('cloudDeleteAccount'),
@@ -538,7 +732,11 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       _statusMessage = null;
     });
     try {
-      await service.deleteAccount();
+      if (cloud != null) {
+        await cloud.deleteAccount();
+      } else {
+        await service.deleteAccount();
+      }
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -648,7 +846,7 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
       backgroundColor: cs.surface,
       body: CustomScrollView(
         slivers: <Widget>[
-          CustomAppBar(title: tr('cloudAccount')),
+          CustomAppBar(title: tr('cloudSyncTitle')),
           SliverPadding(
             padding: AppPaddings.page,
             sliver: SliverToBoxAdapter(child: _buildBody(context)),
@@ -681,6 +879,9 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
             _banner(context, _statusMessage!, isError: false),
           _buildConnectionSection(context),
           _buildAccountSection(context),
+          if (widget.cloudSync != null &&
+              widget.cloudSync!.conflicts.isNotEmpty)
+            _buildCloudConflictsSection(context, widget.cloudSync!),
           _buildCatalogSection(context),
         ],
       ),
@@ -797,22 +998,259 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
     final service = _service;
     final session = service?.session;
     final notConfigured = _config == null || service == null;
+    final cloud = widget.cloudSync;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AppSpacings.sm,
       children: [
-        SectionHeader(tr('cloudAccount'), padding: EdgeInsets.zero),
+        SectionHeader(
+          cloud != null
+              ? (cloud.isSignedIn
+                    ? tr('cloudSyncSignedInTitle')
+                    : tr('cloudSyncSignInTitle'))
+              : tr('cloudAccount'),
+          padding: EdgeInsets.zero,
+        ),
         if (notConfigured)
           ConnectedCard(
             color: cs.surfaceContainerHighest,
             padding: AppPaddings.cardInner,
             child: Text(tr('cloudNotConfigured')),
           )
-        else if (service.isSignedIn && session != null)
+        else if (cloud != null) ...[
+          if (!cloud.isSignedIn || cloud.session == null)
+            _buildSignInCard(context, service)
+          else if (cloud.otherAccount)
+            _buildOtherAccountCard(context, cloud, cloud.session!)
+          else
+            _buildCloudSyncSignedInCard(context, cloud, cloud.session!),
+        ] else if (service.isSignedIn && session != null)
           _buildSignedInCard(context, session)
         else
           _buildSignInCard(context, service),
       ],
+    );
+  }
+
+  String _formatRelative(DateTime time) {
+    final diff = DateTime.now().difference(time);
+    if (diff.inSeconds < 60) return tr('cloudSyncSyncedJustNow');
+    if (diff.inMinutes < 60) {
+      return tr('cloudSyncSyncedMinutes', args: [diff.inMinutes.toString()]);
+    }
+    if (diff.inHours < 24) {
+      return tr('cloudSyncSyncedHours', args: [diff.inHours.toString()]);
+    }
+    return tr('cloudSyncSyncedDays', args: [diff.inDays.toString()]);
+  }
+
+  String _cloudStatusText(CloudSyncProvider cloud) {
+    switch (cloud.status) {
+      case CloudSyncStatus.syncing:
+        return tr('cloudSyncStatusSyncing');
+      case CloudSyncStatus.error:
+        return tr('cloudSyncStatusError');
+      case CloudSyncStatus.offline:
+        return tr('cloudSyncStatusOffline');
+      case CloudSyncStatus.signedOut:
+        return tr('cloudSyncStatusReady');
+      case CloudSyncStatus.synced:
+        final last = cloud.lastSyncedAt;
+        if (last == null) return tr('cloudSyncStatusReady');
+        return tr('cloudSyncStatusSynced', args: [_formatRelative(last)]);
+    }
+  }
+
+  Widget _buildCloudSyncSignedInCard(
+    BuildContext context,
+    CloudSyncProvider cloud,
+    CloudSession session,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final identity = session.email ?? session.userId;
+    return ConnectedCard(
+      color: cs.surfaceContainerHighest,
+      padding: AppPaddings.cardInner,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacings.sm,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacings.sm,
+            children: [
+              Icon(Icons.verified_user_outlined, color: cs.primary),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: AppSpacings.xs,
+                  children: [
+                    Text(
+                      tr('cloudSignedInAs', args: [identity]),
+                      style: textTheme.bodyMedium,
+                    ),
+                    Text(
+                      _cloudStatusText(cloud),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (cloud.lastError != null &&
+              (cloud.status == CloudSyncStatus.error ||
+                  cloud.status == CloudSyncStatus.offline))
+            Text(
+              tr('cloudSyncErrorDetail', args: [cloud.lastError!]),
+              style: textTheme.bodySmall?.copyWith(color: cs.error),
+            ),
+          Wrap(
+            spacing: AppSpacings.sm,
+            runSpacing: AppSpacings.sm,
+            children: [
+              OutlinedButton.icon(
+                onPressed: cloud.syncing || _busy
+                    ? null
+                    : () => unawaited(cloud.syncNow()),
+                icon: cloud.syncing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh),
+                label: Text(
+                  cloud.syncing ? tr('syncInProgress') : tr('syncNow'),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: cloud.syncing || _busy
+                    ? null
+                    : () => unawaited(_signOut()),
+                icon: const Icon(Icons.logout),
+                label: Text(tr('cloudSyncSignOut')),
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: cs.error),
+              onPressed: cloud.syncing || _busy
+                  ? null
+                  : () => unawaited(_eraseCloudCopy()),
+              icon: const Icon(Icons.delete_outline),
+              label: Text(
+                _eraseArmed
+                    ? tr('cloudSyncEraseCloudCopyConfirm')
+                    : tr('cloudSyncEraseCloudCopy'),
+              ),
+            ),
+          ),
+          Text(
+            tr('cloudSyncEraseHelp'),
+            style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: cs.error),
+              onPressed: cloud.syncing || _busy
+                  ? null
+                  : () => unawaited(_deleteAccount()),
+              icon: const Icon(Icons.delete_forever_outlined),
+              label: Text(tr('cloudDeleteAccount')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOtherAccountCard(
+    BuildContext context,
+    CloudSyncProvider cloud,
+    CloudSession session,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final identity = session.email ?? session.userId;
+    return ConnectedCard(
+      color: cs.surfaceContainerHighest,
+      padding: AppPaddings.cardInner,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacings.sm,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacings.sm,
+            children: [
+              Icon(Icons.verified_user_outlined, color: cs.primary),
+              Expanded(
+                child: Text(
+                  tr('cloudSignedInAs', args: [identity]),
+                  style: textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacings.sm,
+            children: [
+              Icon(Icons.shield_outlined, color: cs.error, size: 20),
+              Expanded(
+                child: Text(
+                  tr('cloudSyncOtherAccount'),
+                  style: textTheme.bodySmall?.copyWith(color: cs.error),
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: AppSpacings.sm,
+            runSpacing: AppSpacings.sm,
+            children: [
+              FilledButton(
+                onPressed: _resolvingAccount
+                    ? null
+                    : () => unawaited(_resolveOtherAccount(keepLocal: true)),
+                child: Text(tr('cloudSyncKeepDevice')),
+              ),
+              OutlinedButton(
+                style: _useAccountArmed
+                    ? OutlinedButton.styleFrom(foregroundColor: cs.error)
+                    : null,
+                onPressed: _resolvingAccount
+                    ? null
+                    : () {
+                        if (!_useAccountArmed) {
+                          setState(() {
+                            _useAccountArmed = true;
+                          });
+                        } else {
+                          unawaited(_resolveOtherAccount(keepLocal: false));
+                        }
+                      },
+                child: Text(
+                  _useAccountArmed
+                      ? tr('cloudSyncUseAccountConfirm')
+                      : tr('cloudSyncUseAccountLibrary'),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            tr('cloudSyncOtherAccountHelp'),
+            style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
     );
   }
 
@@ -923,6 +1361,99 @@ class _CloudAccountPageState extends State<CloudAccountPage> {
               icon: const Icon(Icons.link),
               label: Text(tr('cloudCompleteSignIn')),
             ),
+          ),
+          const SizedBox(height: AppSpacings.xs),
+          Text(
+            tr('cloudSyncSignInOnlyAddsCopy'),
+            style: textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _payloadPreview(bool present, Object? payload) {
+    if (!present) return tr('syncDeleted');
+    if (payload is Map) {
+      final url = payload['url'];
+      if (url is String && url.trim().isNotEmpty) return url.trim();
+      final name = payload['name'];
+      if (name is String && name.trim().isNotEmpty) return name.trim();
+    }
+    final text = payload is String ? payload : jsonEncode(payload);
+    return text.length > 160 ? '${text.substring(0, 160)}…' : text;
+  }
+
+  Widget _buildCloudConflictsSection(
+    BuildContext context,
+    CloudSyncProvider cloud,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AppSpacings.sm,
+      children: [
+        SectionHeader(tr('syncConflicts'), padding: EdgeInsets.zero),
+        Text(
+          tr('cloudSyncConflictsHelp'),
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        for (final conflict in cloud.conflicts)
+          _buildCloudConflictCard(context, cloud, conflict),
+      ],
+    );
+  }
+
+  Widget _buildCloudConflictCard(
+    BuildContext context,
+    CloudSyncProvider cloud,
+    SyncConflict conflict,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final title = conflict.kind == SyncRecordKind.app
+        ? tr('syncConflictApp', args: [conflict.id])
+        : tr('syncConflictSetting', args: [conflict.id]);
+    return ConnectedCard(
+      color: cs.surfaceContainerHighest,
+      padding: AppPaddings.cardInner,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacings.sm,
+        children: [
+          Text(title, style: textTheme.titleSmall),
+          Text(
+            '${tr('syncLocalCopy')}: ${_payloadPreview(conflict.localPresent, conflict.localPayload)}',
+            style: textTheme.bodySmall,
+          ),
+          Text(
+            '${tr('cloudSyncCloudCopy')}: ${_payloadPreview(conflict.cloudPresent, conflict.cloudPayload)}',
+            style: textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacings.xs),
+          Wrap(
+            spacing: AppSpacings.sm,
+            runSpacing: AppSpacings.sm,
+            children: [
+              FilledButton.tonal(
+                onPressed: cloud.syncing
+                    ? null
+                    : () => unawaited(
+                        cloud.resolveConflict(conflict, keepLocal: true),
+                      ),
+                child: Text(tr('cloudKeepLocal')),
+              ),
+              OutlinedButton(
+                onPressed: cloud.syncing
+                    ? null
+                    : () => unawaited(
+                        cloud.resolveConflict(conflict, keepLocal: false),
+                      ),
+                child: Text(tr('cloudKeepCloud')),
+              ),
+            ],
           ),
         ],
       ),

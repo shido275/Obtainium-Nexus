@@ -147,6 +147,11 @@ class CloudAccountService {
     await _sessionStore.clear();
   }
 
+  Future<void> eraseCloudData() async {
+    final session = await ensureFreshSession();
+    await _sync.eraseCloudData(accessToken: session.accessToken);
+  }
+
   Future<void> _setSession(CloudSession session) async {
     _session = session;
     await _sessionStore.save(session);

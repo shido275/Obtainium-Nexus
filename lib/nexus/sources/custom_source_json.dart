@@ -7,6 +7,30 @@ class JsonReader {
   final String path;
   final Map<String, dynamic> map;
 
+  static String normalizeText(String text) {
+    var result = text.trim();
+    while (result.startsWith('\uFEFF')) {
+      result = result.substring(1).trimLeft();
+    }
+    return result;
+  }
+
+  static bool looksLikeHtml(String text) => normalizeText(text).startsWith('<');
+
+  static ({int line, int column})? errorLocation(
+    FormatException error,
+    String text,
+  ) {
+    final offset = error.offset;
+    if (offset == null || offset < 0) return null;
+    final normalized = normalizeText(text);
+    final position = offset > normalized.length ? normalized.length : offset;
+    final before = normalized.substring(0, position);
+    final line = '\n'.allMatches(before).length + 1;
+    final lastNewline = before.lastIndexOf('\n');
+    return (line: line, column: position - (lastNewline + 1) + 1);
+  }
+
   static Map<String, dynamic> _asObject(Object? raw, String path) {
     if (raw is! Map) {
       throw CustomSourceDefinitionException(

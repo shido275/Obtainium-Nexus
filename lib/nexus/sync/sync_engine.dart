@@ -41,6 +41,10 @@ class SyncPlan {
     required this.appDeletes,
     required this.settingUpserts,
     required this.settingDeletes,
+    required this.pushedAppUpserts,
+    required this.pushedAppDeletes,
+    required this.pushedSettingUpserts,
+    required this.pushedSettingDeletes,
     required this.document,
     required this.hasRemoteChanges,
     required this.state,
@@ -52,6 +56,10 @@ class SyncPlan {
   final List<String> appDeletes;
   final Map<String, Object?> settingUpserts;
   final List<String> settingDeletes;
+  final Map<String, Map<String, dynamic>> pushedAppUpserts;
+  final List<String> pushedAppDeletes;
+  final Map<String, Object?> pushedSettingUpserts;
+  final List<String> pushedSettingDeletes;
   final SyncDocument document;
   final bool hasRemoteChanges;
   final SyncState state;
@@ -112,6 +120,10 @@ class SyncEngine {
     final appDeletes = <String>[];
     final settingUpserts = <String, Object?>{};
     final settingDeletes = <String>[];
+    final pushedAppUpserts = <String, Map<String, dynamic>>{};
+    final pushedAppDeletes = <String>[];
+    final pushedSettingUpserts = <String, Object?>{};
+    final pushedSettingDeletes = <String>[];
     var pushedCount = 0;
     var remotePulledCount = 0;
 
@@ -175,6 +187,9 @@ class SyncEngine {
             payload: _cloneJson(payload),
             revision: nextRev,
           );
+          pushedAppUpserts[id] = Map<String, dynamic>.from(
+            _cloneJson(payload) as Map,
+          );
         } else {
           doc.apps[id] = SyncRecord(
             revision: nextRev,
@@ -185,6 +200,7 @@ class SyncEngine {
             present: false,
             revision: nextRev,
           );
+          pushedAppDeletes.add(id);
         }
         pushedCount++;
       } else if (lPresent == rPresent &&
@@ -269,6 +285,7 @@ class SyncEngine {
             payload: _cloneJson(value),
             revision: nextRev,
           );
+          pushedSettingUpserts[key] = _cloneJson(value);
         } else {
           doc.settings[key] = SyncRecord(
             revision: nextRev,
@@ -279,6 +296,7 @@ class SyncEngine {
             present: false,
             revision: nextRev,
           );
+          pushedSettingDeletes.add(key);
         }
         pushedCount++;
       } else if (lPresent == rPresent &&
@@ -316,6 +334,10 @@ class SyncEngine {
       appDeletes: appDeletes,
       settingUpserts: settingUpserts,
       settingDeletes: settingDeletes,
+      pushedAppUpserts: pushedAppUpserts,
+      pushedAppDeletes: pushedAppDeletes,
+      pushedSettingUpserts: pushedSettingUpserts,
+      pushedSettingDeletes: pushedSettingDeletes,
       document: document,
       hasRemoteChanges: pushedCount > 0,
       state: nextState,

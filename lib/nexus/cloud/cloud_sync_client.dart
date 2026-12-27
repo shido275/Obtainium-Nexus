@@ -217,6 +217,19 @@ class SupabaseSyncClient {
     );
   }
 
+  Future<void> eraseCloudData({required String accessToken}) async {
+    if (accessToken.trim().isEmpty) {
+      throw const CloudAuthException('Not signed in.', statusCode: 401);
+    }
+    await _http.send(
+      method: 'POST',
+      url: _rpc('nexus_erase_data'),
+      headers: _headers(accessToken, json: true),
+      body: const <String, Object?>{},
+      expectedStatus: const {200, 204},
+    );
+  }
+
   Future<List<CommunityConfig>> listCommunityConfigs({
     String? accessToken,
     int limit = 50,

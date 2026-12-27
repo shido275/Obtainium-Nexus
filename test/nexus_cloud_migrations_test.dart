@@ -135,6 +135,30 @@ void main() {
       },
     );
 
+    test('erase RPC deletes only the caller data and is authenticated-only', () {
+      expect(sql, contains('function public.nexus_erase_data()'));
+      expect(sql, contains('v_user uuid := auth.uid()'));
+      for (final table in privateTables) {
+        expect(
+          sql,
+          contains('delete from public.$table where user_id = v_user'),
+          reason: table,
+        );
+      }
+      expect(
+        sql,
+        contains(
+          'revoke all on function public.nexus_erase_data() from public, anon, authenticated',
+        ),
+      );
+      expect(
+        sql,
+        contains(
+          'grant execute on function public.nexus_erase_data() to authenticated',
+        ),
+      );
+    });
+
     test('cursor RPC is monotonic and RPC grants are restricted', () {
       expect(sql, contains('function public.nexus_save_cursor'));
       expect(
