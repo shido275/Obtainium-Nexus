@@ -271,18 +271,12 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Create Tag
-        uses: mathieudutour/github-tag-action@fcfbdceb3093f6d85a3b194740f8c6cec632f4e2 # v6.1
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          custom_tag: "${{ steps.extract_version.outputs.tag }}"
-          tag_prefix: ""
-
       - name: Create Draft Release
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag: "${{ steps.extract_version.outputs.tag }}"
+          commit: "${{ github.sha }}"
           prerelease: "${{ steps.extract_version.outputs.beta }}"
           draft: "true"
           generateReleaseNotes: true
