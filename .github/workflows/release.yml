@@ -115,7 +115,7 @@ jobs:
           path: obtainium-nexus-windows-x64.zip
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -137,7 +137,7 @@ jobs:
           path: obtainium-nexus-macos-*.zip
 
   build-ios:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
