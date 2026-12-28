@@ -29,6 +29,7 @@ import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
 import 'package:obtainium/utils/signing_cert_utils.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -105,6 +106,28 @@ String installerModeFor(App? app, String globalMode) {
   return own != null && InstallerMode.values.any((m) => m.name == own)
       ? own
       : globalMode;
+}
+
+String selectReleaseAssetDownloadDirectory({
+  required NexusOs os,
+  required String fallbackPath,
+  String? storageRootPath,
+  String? downloadsPath,
+  String? documentsPath,
+}) {
+  if (os == NexusOs.android) {
+    final root = storageRootPath?.isNotEmpty == true
+        ? storageRootPath!
+        : fallbackPath;
+    return '$root/Download';
+  }
+  if (os != NexusOs.ios && downloadsPath?.isNotEmpty == true) {
+    return downloadsPath!;
+  }
+  if (documentsPath?.isNotEmpty == true) {
+    return documentsPath!;
+  }
+  return fallbackPath;
 }
 
 class _InstallResult {
@@ -1093,11 +1116,44 @@ extension AppsProviderInstall on AppsProvider {
   }
 
   Future<String> getStorageRootPath() async {
+    if (!NexusPlatform.isAndroid) {
+      return (await getAppStorageDir()).path;
+    }
     try {
       return '/${(await getAppStorageDir()).uri.pathSegments.sublist(0, 3).join('/')}';
     } catch (_) {
       return '/storage/emulated/0';
     }
+  }
+
+  Future<String> getReleaseAssetDownloadDirectory() async {
+    final os = NexusPlatform.os;
+    if (os == NexusOs.android) {
+      return selectReleaseAssetDownloadDirectory(
+        os: os,
+        fallbackPath: '/storage/emulated/0',
+        storageRootPath: await getStorageRootPath(),
+      );
+    }
+    final fallbackPath = (await getAppStorageDir()).path;
+    String? downloadsPath;
+    if (os != NexusOs.ios) {
+      try {
+        downloadsPath = (await getDownloadsDirectory())?.path;
+      } catch (_) {}
+    }
+    String? documentsPath;
+    if (downloadsPath == null) {
+      try {
+        documentsPath = (await getApplicationDocumentsDirectory()).path;
+      } catch (_) {}
+    }
+    return selectReleaseAssetDownloadDirectory(
+      os: os,
+      fallbackPath: fallbackPath,
+      downloadsPath: downloadsPath,
+      documentsPath: documentsPath,
+    );
   }
 
   Future<void> moveObbFile(File file, String appId) async {
@@ -1959,7 +2015,8 @@ extension AppsProviderInstall on AppsProvider {
         idKey: '${app.id}|$url',
       ).id;
       try {
-        final String downloadPath = '${await getStorageRootPath()}/Download';
+        final String downloadPath = await getReleaseAssetDownloadDirectory();
+        await Directory(downloadPath).create(recursive: true);
         await downloadFileWithRetry(
           fileName,
           true,
