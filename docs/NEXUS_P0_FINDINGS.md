@@ -169,10 +169,10 @@ Findings: plain HTTP + HTML parsing works on static vendor pages (7zip, VLC) and
 
 | Target | What is needed | Who supplies | What CI can build now |
 | --- | --- | --- | --- |
-| Android | Release keystore (JKS/PKCS12) + alias/passwords, optionally PGP key for `sign.sh`; Play Console account if publishing there; F-Droid signs its own builds | User | Unsigned APKs (normal + fdroid flavors) |
-| Windows | Authenticode code-signing certificate (OV/EV) and password/token; optional timestamp server; installer maker (MSIX/winget/Inno optional) | User (certificate authority purchase) | Unsigned portable ZIP of `obtainium_nexus.exe` |
+| Android | Release keystore (JKS/PKCS12) + alias/passwords, optionally PGP key for `sign.sh`; Play Console account if publishing there; F-Droid signs its own builds | User | APKs (normal + fdroid flavors) and AAB, signed when the Android signing secrets are set; otherwise unsigned |
+| Windows | Authenticode code-signing certificate (OV/EV) and password/token; optional timestamp server; installer maker (MSIX/winget/Inno optional) | User (certificate authority purchase) | Portable ZIP, EXE and MSI, signed when the Windows signing secrets are set; otherwise unsigned |
 | macOS | Apple Developer Program ($99/year), Developer ID Application certificate, notarization credentials (Apple ID app-specific password or API key), `codesign`/`notarytool`/`stapler` steps | User (Apple) | Ad-hoc signed ZIP (`CODE_SIGN_IDENTITY = "-"`); not notarized |
-| iOS | Apple Developer Program team, distribution certificate, provisioning profile, device UDIDs/TestFlight or AltStore/SideStore route; GPL-3.0 legal check before TestFlight/App Store | User (Apple) | Unsigned IPA (`flutter build ios --release --no-codesign`) |
+| iOS | Apple Developer Program team, distribution certificate, provisioning profile, device UDIDs/TestFlight or AltStore/SideStore route; GPL-3.0 legal check before TestFlight/App Store | User (Apple) | IPA, signed when the iOS signing secrets are set; otherwise unsigned (`flutter build ios --release --no-codesign`) |
 | Linux | Package formats (tar.gz/deb/rpm/AppImage), optional PGP/minisign release signing key | User (signing key choice) | `obtainium-nexus-linux-x64.tar.gz` with desktop file and icon |
 
-No signing keys, Apple account, Windows certificate or GitHub release token were available in this environment. CI secrets names should be chosen in P0.10/decision 8; CI runners only build unsigned outputs.
+No signing keys, Apple account, Windows certificate or GitHub release token were available in this environment. The release workflow reads optional repository secrets for Android, Windows and iOS (names and behavior in "Release signing (optional)" in `docs/NEXUS_DEV.md`); without them CI builds unsigned outputs, macOS stays ad-hoc signed and Linux packages stay unsigned.
