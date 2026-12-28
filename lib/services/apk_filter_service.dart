@@ -1,5 +1,6 @@
 // APK file detection, filtering, and architecture selection.
 
+import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/nexus/platform/android_device_info.dart';
 
 // ========================================================================
@@ -53,7 +54,10 @@ class ApkFilterService {
   List<MapEntry<String, String>> getApkUrlsFromUrls(List<String> urls) =>
       urls.map((e) {
         final segments = e.split('/').where((el) => el.trim().isNotEmpty);
-        final apkSegs = segments.where((s) => isApkOrContainerFile(s));
+        final apkSegs = segments.where(
+          (s) =>
+              isApkOrContainerFile(s) || packageFormatForAssetName(s) != null,
+        );
         return MapEntry(apkSegs.isNotEmpty ? apkSegs.last : segments.last, e);
       }).toList();
 

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:android_package_manager/android_package_manager.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
@@ -63,10 +64,18 @@ extension AppsProviderUpdates on AppsProvider {
       // minimum age (supply-chain delay).
       newApp = applyMinAgeSuppression(currentApp, newApp);
     }
-    if (currentApp.preferredApkIndex < newApp.apkUrls.length) {
-      newApp = newApp.copyWith(preferredApkIndex: currentApp.preferredApkIndex);
-    } else if (newApp.apkUrls.isNotEmpty) {
-      newApp = newApp.copyWith(preferredApkIndex: 0);
+    if (newApp.apkUrls.isNotEmpty) {
+      final preferredIndex =
+          currentApp.preferredApkIndex >= 0 &&
+              currentApp.preferredApkIndex < newApp.apkUrls.length
+          ? currentApp.preferredApkIndex
+          : 0;
+      newApp = newApp.copyWith(
+        preferredApkIndex: preferredIndex,
+        packageFormat:
+            packageFormatForAsset(newApp.apkUrls[preferredIndex]) ??
+            newApp.packageFormat,
+      );
     }
     return recordLatestVersionChange(
       currentApp,

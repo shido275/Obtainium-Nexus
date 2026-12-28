@@ -890,6 +890,15 @@ class CustomAssetFilter {
     'apkm',
     'apks',
     'ipa',
+    'exe',
+    'msi',
+    'msix',
+    'dmg',
+    'pkg',
+    'deb',
+    'rpm',
+    'appimage',
+    'flatpak',
     'zip',
     'any',
   ];
@@ -1049,6 +1058,29 @@ class CustomAssetFilter {
         return path.endsWith('.apks');
       case 'ipa':
         return path.endsWith('.ipa');
+      case 'exe':
+        return path.endsWith('.exe');
+      case 'msi':
+        return path.endsWith('.msi');
+      case 'msix':
+        return const [
+          '.msix',
+          '.msixbundle',
+          '.appx',
+          '.appxbundle',
+        ].any(path.endsWith);
+      case 'dmg':
+        return path.endsWith('.dmg');
+      case 'pkg':
+        return path.endsWith('.pkg');
+      case 'deb':
+        return path.endsWith('.deb');
+      case 'rpm':
+        return path.endsWith('.rpm');
+      case 'appimage':
+        return path.endsWith('.appimage');
+      case 'flatpak':
+        return path.endsWith('.flatpak') || path.endsWith('.flatpakref');
       case 'zip':
         return path.endsWith('.zip');
       default:

@@ -10,6 +10,7 @@ import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/nexus/community/community_links.dart';
 import 'package:obtainium/nexus/ipa/altstore_registry.dart';
 import 'package:obtainium/nexus/ipa/ipa_ui.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/pages/app.dart';
 import 'package:obtainium/pages/import_export.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -350,12 +351,18 @@ class AddAppPageState extends State<AddAppPage> {
           if (apkUrl == null) {
             throw ObtainiumError(tr('cancelled'));
           }
-          app = app.copyWith(
-            preferredApkIndex: app.apkUrls
-                .map((e) => e.value)
-                .toList()
-                .indexOf(apkUrl.value),
-          );
+          final int urlIndex = app.apkUrls
+              .map((e) => e.value)
+              .toList()
+              .indexOf(apkUrl.value);
+          if (urlIndex >= 0) {
+            app = app.copyWith(
+              preferredApkIndex: urlIndex,
+              packageFormat:
+                  packageFormatForAsset(app.apkUrls[urlIndex]) ??
+                  app.packageFormat,
+            );
+          }
           if (!context.mounted) return;
           final downloadedArtifact = await appsProvider.downloadApp(
             app,

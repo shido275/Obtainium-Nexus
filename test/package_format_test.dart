@@ -45,6 +45,30 @@ void main() {
       expect(App.fromJson(app.toJson()).packageFormat, PackageFormat.ipa);
     });
 
+    test('desktop and host package formats round-trip through JSON', () {
+      for (final format in [
+        PackageFormat.exe,
+        PackageFormat.msi,
+        PackageFormat.msix,
+        PackageFormat.dmg,
+        PackageFormat.pkg,
+        PackageFormat.deb,
+        PackageFormat.rpm,
+        PackageFormat.appImage,
+        PackageFormat.flatpak,
+      ]) {
+        expect(PackageFormat.fromJson(format.name), format);
+        expect(
+          _app(packageFormat: format).toJson()['packageFormat'],
+          format.name,
+        );
+        expect(
+          App.fromJson(_app(packageFormat: format).toJson()).packageFormat,
+          format,
+        );
+      }
+    });
+
     test('missing JSON field defaults to apk', () {
       final json = _app().toJson()..remove('packageFormat');
       expect(App.fromJson(json).packageFormat, PackageFormat.apk);

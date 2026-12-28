@@ -259,6 +259,7 @@ class _AppFilePickerState extends State<AppFilePicker> {
   @override
   Widget build(BuildContext context) {
     final isTV = context.read<SettingsProvider>().isTV;
+    final showArchs = widget.archs?.isNotEmpty == true;
     var urlsToSelectFrom = widget.app.apkUrls;
     if (widget.pickAnyAsset) {
       urlsToSelectFrom = [...urlsToSelectFrom, ...widget.app.otherAssetUrls];
@@ -323,8 +324,8 @@ class _AppFilePickerState extends State<AppFilePicker> {
                         value: u.value,
                       );
                     }),
-                  if (widget.archs != null) const SizedBox(height: 16),
-                  if (widget.archs != null)
+                  if (showArchs) const SizedBox(height: 16),
+                  if (showArchs)
                     Text(
                       widget.archs!.length == 1
                           ? tr('deviceSupportsXArch', args: [widget.archs![0]])

@@ -82,7 +82,7 @@ Sizes are rough: S = days, M = 1–2 weeks, L = 2–4 weeks, XL = 4+ weeks. They
 
 Covers **F3** and **F4** core, plus the basic desktop install paths (P1.9, P1.10). Deeper OS tools stay in their own sections.
 
-- [x] P1.1 Add a package format field to tracked app data (`apk` default; `ipa`, desktop installer formats later) with a backward-compatible migration.
+- [x] P1.1 Add a package format field to tracked app data (`apk` default; `ipa`; desktop `exe`, `msi`, `msix`, `dmg`, `pkg`, `deb`, `rpm`, `appImage`, `flatpak`) with a backward-compatible migration. (Host-aware source selection, `SourceProvider` format/default-index rules, HTML/direct native version fallback and standalone package downloads are implemented in `lib/nexus/packages/host_package_support.dart` and covered by Linux unit tests; no real-OS run yet.)
 - [x] P1.2 Run the source engine, version plans, app JSON store, update checks, downloads and import/export on desktop and iOS. Add guards around every Android-only import. (Code ported with platform guards and desktop/iOS export directories; real-OS smoke test is still open under P1.8.)
 - [x] P1.3 Platform adapters for: file pickers, app data folders, settings, notifications, background checks, deep links, open-in-browser (for the WebView page), share.
 - [x] P1.4 Background checks: keep `workmanager` on Android/iOS. Use Task Scheduler (Windows), launchd (macOS), systemd user timer or tray loop (Linux). iOS uses `BGAppRefreshTask`; it is best effort only. (Schedulers implemented with `--bg-check` headless entry; command/file generation covered by unit tests, real OS runs not yet verified.)

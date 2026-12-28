@@ -136,7 +136,17 @@ class _AppPageState extends State<AppPage> {
             final headers = await source.getRequestHeaders(
               app.app.additionalSettings,
               resolvedUrl,
-              forAPKDownload: true,
+              forAPKDownload:
+                  AppSource.isApkOrContainerFile(
+                    app.app.apkUrls[apkIndex].key,
+                    includeArchives: true,
+                    includeTarballs: true,
+                  ) ||
+                  AppSource.isApkOrContainerFile(
+                    resolvedUrl,
+                    includeArchives: true,
+                    includeTarballs: true,
+                  ),
             );
             return getDownloadSize(
               resolvedUrl,

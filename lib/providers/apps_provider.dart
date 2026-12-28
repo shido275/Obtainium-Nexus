@@ -14,6 +14,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/nexus/platform/platform_services.dart';
 import 'package:obtainium/providers/notifications_provider.dart';
@@ -407,6 +408,8 @@ Future<File> downloadFile(
     // Preserve the real extension (.apk/.xapk/.apkm/.apks) so XAPK/APKS
     // bundles are still detected and extracted downstream rather than forced
     // to .apk and handed to the APK parser.
+    ext = urlPath.split('.').last.toLowerCase();
+  } else if (packageFormatForAssetName(urlPath) != null) {
     ext = urlPath.split('.').last.toLowerCase();
   } else if (ext == 'attachment') {
     ext = 'apk';

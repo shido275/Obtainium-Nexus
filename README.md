@@ -13,6 +13,7 @@ Obtainium Nexus is a fork of [Obtainium](https://github.com/ImranR98/Obtainium) 
 ## Features
 
 - Obtainium Nexus for Android, Windows, macOS, Linux and iOS
+- Host-aware package support: GitHub, GitLab/Forgejo, SourceForge, SourceHut, Jenkins, HTML and direct links select Windows (`.exe`/`.msi`/`.msix`/`.appx`), macOS (`.dmg`/`.pkg`), Linux (`.deb`/`.rpm`/`.AppImage`/`.flatpak`) or iOS (`.ipa`) assets for the running OS, with APK fallback for ADB on desktop and custom-source format filters for each package type
 - Optional end-to-end encrypted sync using a folder you control or your own WebDAV server (no account required)
 - Optional cloud account sync and read-only community catalog backed by your own Supabase project (off by default)
 - Custom sources with a versioned JSON definition, editor, tester and runtime registration
@@ -33,7 +34,7 @@ Download the latest APK from the [Releases page](https://github.com/shido275/Obt
 - Deep link scheme: `obtainiumnexus://`. Old `obtainium://` links still open Nexus.
 - Export folder on picker-less devices (TV): `Downloads/Obtainium Nexus/`.
 
-Windows, macOS, Linux and iOS builds include the shared source engine, update checks, downloads, import/export and platform adapters from P1 (see `PLAN.md` and `docs/NEXUS_DEV.md`). Desktop installs use ADB for Android apps or a confirmed native hand-off, and a "Minimize to tray" option keeps the app in the system tray. Native tray code and real-device smoke tests are still unverified on real machines. Automated desktop build checks run in `.github/workflows/desktop-checks.yml`; the manual check steps are in [`docs/NEXUS_P1_SMOKE.md`](docs/NEXUS_P1_SMOKE.md). Settings → Cloud sync is the single sync entry: it signs in to an optional Supabase account and keeps apps and portable settings in sync with automatic push/pull, status, conflict choices, sign-out and erase-cloud-copy controls, and it works local-first without an account for normal app use. The shared sync engine also keeps the encrypted folder/WebDAV transport tests. Settings → Tools opens Custom sources, Social feed, Convert, AAB Installer, Downloads, Link finder and System apps (Windows/macOS); these full pages use direct routes. These features are covered by unit/widget tests on Linux; real-OS/device runs, a live Supabase project and live VirusTotal calls were not available in this environment, and host conversion checks used system JDK 17, aapt2 and bundletool 1.18.3. The two default social feed URLs were fetched and parsed on 2026-12-27. The remaining checks stay open in `PLAN.md`. The optional Supabase backend uses migrations in `supabase/migrations/` and the `supabase/functions/delete-account/` Edge Function, with the user's own project URL and anon key.
+Windows, macOS, Linux and iOS builds include the shared source engine with host-aware package selection, update checks, downloads, import/export and platform adapters from P1 (see `PLAN.md` and `docs/NEXUS_DEV.md`). Desktop installs use ADB for Android apps or a confirmed native hand-off, and a "Minimize to tray" option keeps the app in the system tray. Native tray code and real-device smoke tests are still unverified on real machines. Automated desktop build checks run in `.github/workflows/desktop-checks.yml`; the manual check steps are in [`docs/NEXUS_P1_SMOKE.md`](docs/NEXUS_P1_SMOKE.md). Settings → Cloud sync is the single sync entry: it signs in to an optional Supabase account and keeps apps and portable settings in sync with automatic push/pull, status, conflict choices, sign-out and erase-cloud-copy controls, and it works local-first without an account for normal app use. The shared sync engine also keeps the encrypted folder/WebDAV transport tests. Settings → Tools opens Custom sources, Social feed, Convert, AAB Installer, Downloads, Link finder and System apps (Windows/macOS); these full pages use direct routes. These features are covered by unit/widget tests on Linux; real-OS/device runs, a live Supabase project and live VirusTotal calls were not available in this environment, and host conversion checks used system JDK 17, aapt2 and bundletool 1.18.3. The two default social feed URLs were fetched and parsed on 2026-12-27. The remaining checks stay open in `PLAN.md`. The optional Supabase backend uses migrations in `supabase/migrations/` and the `supabase/functions/delete-account/` Edge Function, with the user's own project URL and anon key.
 
 | Platform | App ID |
 | --- | --- |
@@ -92,8 +93,8 @@ Built-in sources plus custom JSON sources and AltStore/SideStore repositories. G
 - Other - App-Specific:
   - [Telegram App](https://telegram.org/)
   - [Neutron Code](https://neutroncode.com/)
-- Direct APK Link
-- "HTML" (Fallback): Any other URL that returns an HTML page with links to APK files
+- Direct file link (APK, IPA and host OS packages)
+- "HTML" (Fallback): Any other URL that returns an HTML page with links to packages for the host OS or APK files
 
 ## Finding app configurations
 

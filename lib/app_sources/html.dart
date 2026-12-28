@@ -8,6 +8,7 @@ import 'package:http/http.dart';
 import 'package:obtainium/components/generated_form_model.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/models/version_plan.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/providers/source_provider.dart';
@@ -182,7 +183,7 @@ Future<List<MapEntry<String, String>>> grabLinksCommon(
           'Failed to decode URI in HTML APK filter: ${e.toString()}',
         );
       }
-      return AppSource.isApkOrContainerFile(
+      return AppSource.isPackageFile(
         Uri.parse((filterLinkByText ? element.value : link).trim()).path,
       );
     }).toList();
@@ -580,6 +581,7 @@ class HTML extends AppSource {
           additionalSettings['apkFilterRegEx'],
           additionalSettings['invertAPKFilter'],
         );
+        links = selectHostPackageAssets(links);
         if (links.isEmpty) {
           throw NoReleasesError(note: currentUrl);
         }
@@ -667,10 +669,13 @@ class HTML extends AppSource {
           extractVersionFromApkSetting,
         );
       } else if (versionSource == VersionSource.apk) {
+        final linkFormat = packageFormatForAssetName(rel);
+        final isNonApkPackage =
+            linkFormat != null && linkFormat != PackageFormat.apk;
         final fallbackActive = autoDisabledSettingNotices(
           additionalSettings,
         ).containsKey(extractVersionFromApkSetting);
-        if (!fallbackActive) {
+        if (!isNonApkPackage && !fallbackActive) {
           try {
             version = await _apkVersionService.readVersion(
               rel,

@@ -163,6 +163,15 @@ All direct runtime dependencies are open-source and lockfile-resolved. The `fdro
 - Other downloaded native installer files use `lib/nexus/install/desktop_install_handoff.dart`: confirm dialog, then `open`/Explorer/UAC hand-off, Linux AppImage launch, or `pkexec` apt/dnf for `.deb`/`.rpm`. Archives reveal the containing folder instead of running.
 - iOS installs are not included in P1 (F2/P5); the iOS shell currently supports checks, downloads and export/import.
 
+## Host package sources (P1.1, P1.2)
+
+- `lib/nexus/packages/host_package_support.dart` is the shared host-aware package layer: extension to `PackageFormat` (`.apk`/`.xapk`/`.apkm`/`.apks`, `.ipa`, `.exe`, `.msi`, `.msix`/`.msixbundle`/`.appx`/`.appxbundle`, `.dmg`, `.pkg`, `.deb`, `.rpm`, `.AppImage`, `.flatpak`/`.flatpakref`), matching packages per OS, Linux `/etc/os-release` `ID`/`ID_LIKE` detection, asset narrowing and format preference.
+- GitHub, GitLab/Forgejo, SourceForge, SourceHut, Jenkins, HTML and direct links use `AppSource.isPackageFile`, which keeps Android on APK containers and accepts `.ipa` on iOS or the matching packages on Windows, macOS and Linux. Mixed lists narrow to host-native packages with an APK fallback; an explicit `apkFilterRegEx` still wins. Native GitHub/GitLab/Forgejo assets use `browser_download_url`; APK containers keep the API asset URL and `Accept: application/octet-stream`.
+- `SourceProvider.getApp` sets `App.packageFormat` from the selected asset and chooses the default index: Windows `.msi` then `.exe` then MSIX/AppX; macOS `.dmg` then `.pkg`; Linux `.deb` first on Debian-like distros, `.rpm` first on RPM-like distros, otherwise `.AppImage`, then Flatpak; iOS `.ipa`; Android keeps the previous last-index rule. `fetchUpdate`, the add flow and install selection recompute the format for the chosen asset.
+- Standalone packages (`.ipa` and desktop formats, not APK containers or archives) download as one file with their extension preserved and go straight to install hand-off (`DesktopInstallHandoff` on desktop, the IPA hand-off sheet on iOS) instead of unzip/tarball extraction. Desktop native downloads are kept after handoff because the OS handler or AppImage may still need them.
+- HTML and direct native links skip APK manifest version reading and use the existing pseudo-version fallback. Custom sources accept `exe`, `msi`, `msix`, `dmg`, `pkg`, `deb`, `rpm`, `appimage` and `flatpak` in `assetFilters[].format`. Shared package and version controls in `en.json` use package wording; other locales keep their existing translations until updated.
+- Covered by unit tests on Linux (`test/host_package_support_test.dart`, `test/download_file_extension_test.dart`, `test/package_format_test.dart`, custom source definition tests and the existing source, HTML and download tests); real Windows, macOS, Linux and iOS runs are still open.
+
 ## iOS shell (P1.6)
 
 - Bundle ID `io.github.shido275.obtainiumnexus`; deployment target, icons and launch screen come from the P0.4 shell.

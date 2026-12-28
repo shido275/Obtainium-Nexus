@@ -114,7 +114,16 @@ List<MapEntry<String, String>> assumed2DlistToStringMapList(
 
 enum PackageFormat {
   apk,
-  ipa;
+  ipa,
+  exe,
+  msi,
+  msix,
+  dmg,
+  pkg,
+  deb,
+  rpm,
+  appImage,
+  flatpak;
 
   static PackageFormat fromJson(Object? value) => value is String
       ? (values.asNameMap()[value] ?? PackageFormat.apk)

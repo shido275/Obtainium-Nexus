@@ -579,11 +579,11 @@ void main() {
       );
       final badFormat = _clone(_baseDefinition());
       badFormat['assetFilters'] = [
-        {'format': 'exe'},
+        {'format': 'xyz'},
       ];
       expect(
         () => CustomSourceDefinition.fromJson(badFormat),
-        _invalid('assetFilters[0].format', 'Unsupported format "exe"'),
+        _invalid('assetFilters[0].format', 'Unsupported format "xyz"'),
       );
       final badArch = _clone(_baseDefinition());
       badArch['assetFilters'] = [
@@ -716,6 +716,37 @@ void main() {
           ),
         ),
         isTrue,
+      );
+      for (final entry in {
+        'exe': 'https://example.com/app.exe',
+        'msi': 'https://example.com/app.msi',
+        'msix': 'https://example.com/app.msixbundle',
+        'dmg': 'https://example.com/app.dmg',
+        'pkg': 'https://example.com/app.pkg',
+        'deb': 'https://example.com/app.deb',
+        'rpm': 'https://example.com/app.rpm',
+        'appimage': 'https://example.com/app.AppImage',
+        'flatpak': 'https://example.com/app.flatpakref',
+      }.entries) {
+        expect(
+          CustomAssetFilter(format: entry.key).matches(
+            CustomAssetCandidate(
+              url: entry.value,
+              name: entry.value.split('/').last,
+            ),
+          ),
+          isTrue,
+          reason: entry.key,
+        );
+      }
+      expect(
+        CustomAssetFilter(format: 'dmg').matches(
+          const CustomAssetCandidate(
+            url: 'https://example.com/app.exe',
+            name: 'app.exe',
+          ),
+        ),
+        isFalse,
       );
     });
   });

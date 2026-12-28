@@ -218,6 +218,13 @@ the same URL can appear under multiple profiles without losing its settings.
   **single source of truth** for "is this file an installable container?". Recognizes
   `.apk/.xapk/.apkm/.apks` (+ optional `.zip` and tarballs). Use it instead of
   hand-rolling `.endsWith('.apk')`, which historically missed split-APK formats.
+- **`AppSource.isPackageFile(name, {includeArchives, includeTarballs, os})`** — host-aware
+  package check for sources, direct links and HTML link filtering. Android keeps the
+  APK/container check; iOS adds `.ipa`; Windows, macOS and Linux add their matching native
+  packages. The shared helpers live in `lib/nexus/packages/host_package_support.dart`
+  (`packageFormatForAssetName`, `selectHostPackageAssets`, `defaultPreferredPackageIndex`).
+  Mixed lists narrow to host-native packages with an APK fallback, and an explicit
+  `apkFilterRegEx` still wins.
 - `sourceRequest(...)` — the base HTTP method. It merges source config + per-app
   settings, applies header/prefetch modifiers, and follows redirects with a cap.
   **Use this**, not a raw `http.get`. It uses the shared client from `HttpService`;
@@ -552,9 +559,10 @@ APKMirror is track-only and keeps regular-page traffic to a minimum:
   falls back to host-less sources via `sourceSpecificStandardizeURL` — **`HTML()` is
   always last** as the catch-all. Match errors are logged, never swallowed silently.
 - `getApp(...)`: orchestrates `getLatestAPKDetails` → version extraction → APK filtering
-  → arch filtering → builds the final `App`. This is where `versionSource`/`VersionPlan`,
-  `versionExtractionRegEx`, `apkFilterRegEx`, `autoApkFilterByArch`, app-id inference, and
-  `overrideSource` are all applied.
+  → host package narrowing → arch filtering → builds the final `App`. This is where
+  `versionSource`/`VersionPlan`, `versionExtractionRegEx`, `apkFilterRegEx`,
+  `autoApkFilterByArch`, app-id inference, `overrideSource`, the host package default index
+  and `App.packageFormat` are all applied.
 - `buildPlaceholderApp(...)`: builds a not-yet-checked entry (URL as name, source as
   author, temp ID, `placeholder` APK URLs). Used by the add flow when the setting
   `allowAddingAppsWithoutCheck` is on and the check fails unexpectedly; the next
@@ -778,6 +786,10 @@ while it equals `latestVersion`).
 
 `AppsProviderInstall` extension handles the full pipeline:
 - `downloadApp(...)` → file or `DownloadedDir` (xAPK/zip/tarball get extracted).
+  Standalone host/iPhone packages (`.ipa`, `.exe`, `.msi`, `.msix`, `.dmg`, `.pkg`, `.deb`,
+  `.rpm`, `.AppImage`, `.flatpak`) keep their extension and return a single `DownloadedApk`
+  so they skip archive extraction and go straight to the desktop or IPA hand-off; desktop
+  native downloads are kept after handoff.
 - Tarballs are extracted from supported compression formats (gzip, bzip2, xz) into
   split APK directories.
 - `installApk` / `installApkDir` select the installer strategy (`StockInstaller`,

@@ -48,6 +48,7 @@ import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/models/app.dart';
 import 'package:obtainium/models/typed_settings.dart';
 import 'package:obtainium/nexus/ipa/altstore_registry.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/nexus/sources/custom_source_registry.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/services/apk_filter_service.dart';
@@ -340,6 +341,7 @@ class SourceProvider {
     if (apk.apkUrls.isEmpty && !trackOnly) {
       throw NoAPKError()..url = standardUrl;
     }
+    apk = apk.copyWith(apkUrls: selectHostPackageAssets(apk.apkUrls));
     if (additionalSettings['autoApkFilterByArch'] == true) {
       apk = apk.copyWith(apkUrls: await filterApksByArch(apk.apkUrls));
       if (apk.apkUrls.isEmpty && !trackOnly) {
@@ -348,13 +350,29 @@ class SourceProvider {
     }
     var preferredApkIndex =
         currentApp?.preferredApkIndex ??
-        (apk.apkUrls.isNotEmpty ? apk.apkUrls.length - 1 : 0);
+        defaultPreferredPackageIndex(apk.apkUrls);
+    if (preferredApkIndex < 0) preferredApkIndex = 0;
+    if (apk.apkUrls.isNotEmpty && preferredApkIndex >= apk.apkUrls.length) {
+      preferredApkIndex = apk.apkUrls.length - 1;
+    }
     if (additionalSettings['autoApkFilterByArch'] == true) {
       preferredApkIndex = await resolvePreferredApkIndexForArchFilter(
         apk.apkUrls,
         preferredApkIndex,
       );
+      if (preferredApkIndex < 0) preferredApkIndex = 0;
+      if (apk.apkUrls.isNotEmpty && preferredApkIndex >= apk.apkUrls.length) {
+        preferredApkIndex = apk.apkUrls.length - 1;
+      }
     }
+    final PackageFormat packageFormat =
+        apk.apkUrls.isNotEmpty &&
+            preferredApkIndex >= 0 &&
+            preferredApkIndex < apk.apkUrls.length
+        ? packageFormatForAsset(apk.apkUrls[preferredApkIndex]) ??
+              currentApp?.packageFormat ??
+              PackageFormat.apk
+        : currentApp?.packageFormat ?? PackageFormat.apk;
     var name = currentApp != null ? currentApp.name.trim() : '';
     name = name.isNotEmpty ? name : apk.names.name;
     final App finalApp = App(
@@ -372,6 +390,7 @@ class SourceProvider {
       name: name,
       installedVersion: currentApp?.installedVersion,
       latestVersion: apk.version,
+      packageFormat: packageFormat,
       apkUrls: apk.apkUrls,
       preferredApkIndex: preferredApkIndex,
       additionalSettings: additionalSettings,
