@@ -38,7 +38,6 @@ jobs:
           git submodule update --init --recursive
 
       - name: Configure Android signing
-        id: android_signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -46,23 +45,13 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          count=0
-          [ -n "$ANDROID_KEYSTORE_BASE64" ] && count=$((count + 1))
-          [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && count=$((count + 1))
-          [ -n "$ANDROID_KEY_ALIAS" ] && count=$((count + 1))
-          [ -n "$ANDROID_KEY_PASSWORD" ] && count=$((count + 1))
-          if [ "$count" -eq 0 ]; then
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "No Android signing secrets set; building unsigned APKs and AAB."
-            exit 0
-          fi
           missing=""
           [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing="$missing ANDROID_KEYSTORE_BASE64"
           [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && missing="$missing ANDROID_KEYSTORE_PASSWORD"
           [ -z "$ANDROID_KEY_ALIAS" ] && missing="$missing ANDROID_KEY_ALIAS"
           [ -z "$ANDROID_KEY_PASSWORD" ] && missing="$missing ANDROID_KEY_PASSWORD"
           if [ -n "$missing" ]; then
-            echo "::error::Android signing secrets are incomplete; missing:$missing"
+            echo "::error::Android signing secrets are required for release builds; missing:$missing"
             exit 1
           fi
           KEYSTORE_PATH="$GITHUB_WORKSPACE/android/nexus-release.keystore"
@@ -76,24 +65,14 @@ jobs:
           storeFile=$KEYSTORE_PATH
           EOF
           chmod 600 android/key.properties
-          echo "signed=true" >> "$GITHUB_OUTPUT"
           echo "Android signing secrets found; APKs and AAB will be signed."
 
       - name: Build APKs and AAB
-        env:
-          ANDROID_SIGNED: ${{ steps.android_signing.outputs.signed }}
         run: |
           flutter pub get
           # TODO: Remove once Flutter's libdartjni.so no longer embeds a non-reproducible build ID
           sed -i -e 's/-Wl,/-Wl,--build-id=none,/' ${PUB_CACHE:-$HOME/.pub-cache}/hosted/*/jni-*/src/CMakeLists.txt
-          # With android/key.properties present, build.gradle.kts uses the release
-          # signing config and signs the APKs and AAB. Without it, signingConfig
-          # is null and the outputs stay unsigned (sign.sh can sign them later).
-          if [ "$ANDROID_SIGNED" = "true" ]; then
-            echo "Building signed APKs and AAB."
-          else
-            echo "Building unsigned APKs and AAB."
-          fi
+          echo "Building signed APKs and AAB."
           flutter build apk --flavor normal && flutter build apk --split-per-abi --flavor normal
           for file in build/app/outputs/flutter-apk/app-*normal*.apk*; do mv "$file" "${file//-normal/}"; done
           flutter build appbundle --flavor normal
@@ -103,9 +82,6 @@ jobs:
           cp "$AAB" build/nexus-android/app-release.aab
           flutter build apk --flavor fdroid -t lib/main_fdroid.dart && flutter build apk --split-per-abi --flavor fdroid -t lib/main_fdroid.dart
           rm -f ./build/app/outputs/flutter-apk/*.sha1
-          if [ "$ANDROID_SIGNED" != "true" ]; then
-            cp ./sign.sh ./build/app/outputs/flutter-apk/
-          fi
           ls -l ./build/app/outputs/flutter-apk/ ./build/nexus-android/
 
       - name: Collect Android packages
@@ -116,9 +92,13 @@ jobs:
           ls -l ./build/nexus-android-packages/
 
       - name: Verify Android signing
-        if: steps.android_signing.outputs.signed == 'true'
         run: |
           set -euo pipefail
+          APK_COUNT="$(find build/nexus-android-packages -maxdepth 1 -name '*.apk' | wc -l)"
+          if [ "$APK_COUNT" -ne 8 ]; then
+            echo "::error::Expected 8 signed APKs, found $APK_COUNT."
+            exit 1
+          fi
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER="$(find "$SDK/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
           if [ -z "$APKSIGNER" ]; then

@@ -58,7 +58,8 @@ Migration notes:
 
 - Old exports stay in `Downloads/Obtainium/`. Nexus writes new TV exports to `Downloads/Obtainium Nexus/`, and still lists files from both folders for import on TV.
 - Shared config links from [apps.obtainium.imranr.dev](https://apps.obtainium.imranr.dev) use `obtainium://`. Nexus still accepts that scheme. If Obtainium is also installed, Android asks which app should open the link.
-- Nexus builds are not signed with upstream Obtainium's key. Android, Windows and iOS releases are signed when the optional signing secrets are set; the secret names and steps are in [docs/NEXUS_DEV.md](docs/NEXUS_DEV.md#release-signing-optional). Signed certificate hashes will be listed here when available.
+- Nexus builds are not signed with upstream Obtainium's key. Android releases are signed with the release key in GitHub Actions secrets; the workflow fails if those secrets are missing. Windows and iOS releases are signed when their optional signing secrets are set. Secret names and steps are in [docs/NEXUS_DEV.md](docs/NEXUS_DEV.md#release-signing).
+- Android release signing certificate fingerprints: SHA-256 `3F:46:36:96:FF:64:59:F6:F1:AA:E0:D8:8B:79:36:A5:64:40:DD:8B:47:94:89:08:55:F0:C5:34:07:5C:8D:47`; SHA-1 `92:8C:84:9B:1E:1E:2A:03:40:82:A1:68:CD:0C:76:D0:ED:80:16:B1`.
 
 ## Supported sources
 

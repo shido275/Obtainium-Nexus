@@ -62,13 +62,13 @@ Folders: `windows/`, `macos/`, `linux/`, `ios/`. All use the name "Obtainium Nex
 - Icons come from `assets/graphics/icon.png`: iOS AppIcon set (opaque), macOS AppIcon set, Windows `app_icon.ico`, Linux icon and `.desktop` file in `linux/data/`.
 - The shells start the shared `lib/main.dart`. P1 platform adapters and desktop/iOS guards are in place; see the P1 sections below for what is verified and what still needs a real OS or device.
 - `.github/workflows/release.yml` runs on manual dispatch and has these jobs:
-  - `build-android` (ubuntu-latest): APKs (normal and F-Droid flavors, universal and split per ABI) and the normal-flavor AAB (`app-release.aab`), signed when the Android signing secrets are set; otherwise unsigned with `sign.sh` included.
+  - `build-android` (ubuntu-latest): APKs (normal and F-Droid flavors, universal and split per ABI) and the normal-flavor AAB (`app-release.aab`), signed with the required Android signing secrets. The job fails before upload when the secrets are missing or when any signature check fails, so it never publishes unsigned APKs.
   - `build-linux` (ubuntu-latest): `packaging/linux/package.sh` builds `obtainium-nexus-linux-x64.tar.gz`, an AppImage, a `.deb`, an `.rpm` and an Arch `.pkg.tar.zst` with the `.desktop` file and icon.
   - `build-windows` (windows-latest): portable `obtainium-nexus-windows-x64.zip`, MSI (`obtainium-nexus-windows-x64.msi`, WiX) and EXE installer (`obtainium-nexus-windows-x64-setup.exe`, Inno Setup). The app executable and the EXE/MSI installers are signed when the Windows signing secrets are set.
   - `build-macos` (macos-26-intel): `obtainium-nexus-macos-<arch>.zip` and `obtainium-nexus-macos-<arch>.dmg` (ad-hoc signed app).
   - `build-ios` (macos-26-intel): unsigned `obtainium-nexus-ios-unsigned.ipa`, or signed `obtainium-nexus-ios.ipa` when the iOS signing secrets are set.
   - `release` (ubuntu-latest): waits for all five builds, downloads the files, creates the `v<version>` tag and a draft release, and attaches `*.apk`, `*.aab`, `*.tar.gz`, `*.deb`, `*.rpm`, `*.pkg.tar.zst`, `*.AppImage`, `*.zip`, `*.msi`, `*.exe`, `*.dmg` and `*.ipa`.
-- Android, Windows EXE/MSI and iOS outputs are unsigned unless the optional signing secrets are set (see "Release signing (optional)" below); the macOS app is ad-hoc signed only and Linux packages are not signed. MSI and EXE installers trigger Windows SmartScreen warnings until an Authenticode certificate is configured.
+- Android APKs and AAB are signed and verified on every release; the Android signing secrets are required. Windows EXE/MSI and iOS outputs are unsigned unless their optional signing secrets are set (see "Release signing" below); the macOS app is ad-hoc signed only and Linux packages are not signed. MSI and EXE installers trigger Windows SmartScreen warnings until an Authenticode certificate is configured.
 - Checked on this Linux machine: `flutter analyze`, `dart format`, and `flutter build bundle --release --target-platform linux-x64` pass. Native builds for Windows, macOS and iOS were not run here.
 
 ## Upstream sync (P0.1)
@@ -142,7 +142,7 @@ All direct runtime dependencies are open-source and lockfile-resolved. The `fdro
 - **P0.5 APK ↔ AAB converter spike:** ran `aapt2 convert` + `bundletool` (JDK 21, bundletool 1.18.3, build-tools 35, F-Droid 2.0.3 APK) in a throwaway folder. Proto conversion, base module repack, `build-bundle`, signed universal `build-apks`, `apksigner verify` and badging round-trip all passed. Signature files and some resource/manifest bytes differ; details in `docs/NEXUS_P0_FINDINGS.md`. Recommendation: desktop engine with `aapt2` + `bundletool`; no Java runtime on Android/iOS.
 - **P0.6 iOS install spike:** primary route is hand-off to SideStore/AltStore/Feather plus share sheet/Files, with an optional local desktop helper later. Every IPA still needs Apple signing; free-account limits and GPL/App Store conflicts are recorded in `docs/NEXUS_P0_FINDINGS.md`. No signing code is built.
 - **P0.9 link-scan spike:** plain fetch parses static vendor pages and linked config JS; JS-only/anti-bot pages need a browser or must fail closed. Live VirusTotal calls were not made (no user key).
-- **P0.10 signing and release inputs:** Android keystore; Windows Authenticode certificate; Apple Developer Program for Developer ID/notarization and iOS signing; Linux packaging/PGP key. CI produces unsigned outputs until the optional secrets in "Release signing (optional)" are set. Details and owner columns are in `docs/NEXUS_P0_FINDINGS.md`.
+- **P0.10 signing and release inputs:** Android keystore; Windows Authenticode certificate; Apple Developer Program for Developer ID/notarization and iOS signing; Linux packaging/PGP key. Android release builds require the Android signing secrets; Windows and iOS outputs stay unsigned until their optional secrets are set. Details and owner columns are in `docs/NEXUS_P0_FINDINGS.md`.
 - **P0.7 desktop storage smoke test is still open:** no real Windows/macOS/Linux app run was possible without native toolchains and a display. The storage checks are part of `docs/NEXUS_P1_SMOKE.md` (D4, D5, W6, M8).
 
 ## Background checks and desktop layout (P1.4, P1.5)
@@ -307,19 +307,19 @@ Code is under `lib/nexus/social/`; the page opens from the first item of the des
 - **Known gaps:** the download queue uses JSON rather than SQLite (P6.3); the download engine is not yet used for Nexus tracked-app downloads; download notifications and silent mode are not wired; no tray menu entries for downloads; no script sources (P3.6); no bundled Java runtime; no Apple ID account sign-in; no background IPA refresh daemon; no cloud sandbox provider or browser extension; no OAuth; cloud sync runs only while the app is open (no OS background sync); the social feed refreshes only on open, pull-to-refresh or the refresh button and has no background updates.
 
 
-## Release signing (optional)
+## Release signing
 
-`.github/workflows/release.yml` signs Android, Windows and iOS outputs when the matching GitHub repository secrets exist. Add them under **Settings → Secrets and variables → Actions → Repository secrets**. When a platform's secrets are all empty, that job builds unsigned outputs as before. If only some secrets for a platform are set, the job fails and names the missing ones, so a release cannot silently ship unsigned files when signing was configured. macOS stays ad-hoc signed and Linux packages stay unsigned.
+`.github/workflows/release.yml` requires the Android signing secrets: the `build-android` job fails and names the missing secrets when any are absent. Windows and iOS outputs are signed when their matching GitHub repository secrets exist; without them those jobs still build unsigned outputs. Add secrets under **Settings → Secrets and variables → Actions → Repository secrets**. If only some secrets for a platform are set, that job fails and names the missing ones. macOS stays ad-hoc signed and Linux packages stay unsigned.
 
 | Target | Required secrets | Optional secret | What gets signed |
 | --- | --- | --- | --- |
-| Android APKs and AAB | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | — | All eight release APKs (normal and F-Droid, universal and per-ABI) and the normal AAB (`app-release.aab`) |
+| Android APKs and AAB (required) | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | — | All eight release APKs (normal and F-Droid, universal and per-ABI) and the normal AAB (`app-release.aab`) |
 | Windows EXE and MSI | `WINDOWS_CERTIFICATE_BASE64`, `WINDOWS_CERTIFICATE_PASSWORD` | `WINDOWS_TIMESTAMP_URL` (default `http://timestamp.digicert.com`) | `obtainium_nexus.exe` (also inside the portable ZIP and installers), `obtainium-nexus-windows-x64-setup.exe` and `obtainium-nexus-windows-x64.msi` |
 | iOS IPA | `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` | `IOS_EXPORT_METHOD` (default `ad-hoc`; Xcode also accepts `development`, `app-store` or `enterprise`) | `obtainium-nexus-ios.ipa` (the unsigned build stays `obtainium-nexus-ios-unsigned.ipa`) |
 
 Secret values and workflow behavior:
 
-- `ANDROID_KEYSTORE_BASE64`: one-line base64 of the release keystore (JKS or PKCS12). `ANDROID_KEY_ALIAS` is the key alias inside it. The workflow writes a temporary `android/key.properties` and keystore file, lets Gradle sign the APKs and AAB, checks the APKs with `apksigner` and the AAB with `jarsigner`, then deletes both files and does not copy `sign.sh` into signed artifacts.
+- `ANDROID_KEYSTORE_BASE64`: one-line base64 of the release keystore (JKS or PKCS12). `ANDROID_KEY_ALIAS` is the key alias inside it. The workflow writes a temporary `android/key.properties` and keystore file, lets Gradle sign the APKs and AAB, checks all eight APKs with `apksigner` and the AAB with `jarsigner` before upload, then deletes both files. Missing Android secrets fail the job instead of publishing unsigned APKs.
 - `WINDOWS_CERTIFICATE_BASE64`: one-line base64 of the Authenticode PFX/PKCS12 certificate with its private key. `WINDOWS_CERTIFICATE_PASSWORD` is its password. The workflow signs with the newest x64 `signtool.exe` from the Windows SDK and requires `Get-AuthenticodeSignature` to report `Valid`, so use a certificate from a trusted CA. `WINDOWS_TIMESTAMP_URL` overrides the default RFC 3161 timestamp server. The PFX file is deleted in a cleanup step.
 - `IOS_CERTIFICATE_P12_BASE64`: one-line base64 of the Apple signing certificate `.p12` with its private key. `IOS_CERTIFICATE_PASSWORD` is its password. `IOS_PROVISIONING_PROFILE_BASE64` is one-line base64 of the `.mobileprovision` file for bundle ID `io.github.shido275.obtainiumnexus`; its team ID, UUID and name are read from the profile. The certificate must match the profile's allowed certificates, and the `.p12` should hold only that signing identity. The workflow installs the certificate in a temporary keychain and installs the profile, runs `flutter build ipa` with manual signing and a generated `ExportOptions.plist`, checks the embedded profile and runs `codesign --verify --deep --strict`, then removes the keychain, profile and temporary files.
 - Base64 values must be one line. On Linux use `base64 -w0 <file>`; on macOS use `base64 -i <file> | tr -d '\n'`.
@@ -334,7 +334,7 @@ When the user says exactly **"giv it"** (and only then), run this checklist:
 2. Stage files by path and commit. Match upstream commit style: sentence-case subject, body with what, why and how it was verified. No generated-by, co-author or tool footers (`AGENTS.md` rule).
 3. Push the branch to the connected GitHub repository (`shido275/Obtainium-Nexus`). Open a pull request if the work is not on the default branch yet.
 4. Tag a release, build packages for all five targets, and publish a GitHub release with the artifacts and notes:
-   - Android: APK (normal and F-Droid flavor, universal and split per ABI) and AAB (normal flavor), signed when the Android secrets are set
+   - Android: APK (normal and F-Droid flavor, universal and split per ABI) and AAB (normal flavor), signed with the required Android secrets
    - Windows: portable ZIP, MSI installer and EXE installer (Inno Setup), signed when the Windows secrets are set
    - macOS: DMG and ZIP (signed and notarized when keys exist)
    - Linux: AppImage, deb, rpm, Arch package (`pkg.tar.zst`) and tar.gz
