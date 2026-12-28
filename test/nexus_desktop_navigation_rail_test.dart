@@ -8,6 +8,7 @@ import 'package:easy_localization/src/translations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/nexus/platform/desktop_navigation_rail.dart';
+import 'package:obtainium/nexus/platform/nexus_brand_mark.dart';
 
 void main() {
   final translations =
@@ -33,16 +34,20 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: NexusDesktopNavigationRail(
-            selectedItem: selectedItem,
-            onSelected: onSelected,
+          body: Row(
+            children: [
+              NexusDesktopNavigationRail(
+                selectedItem: selectedItem,
+                onSelected: onSelected,
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  testWidgets('shows the social feed first and keeps the requested order', (
+  testWidgets('shows the brand, feed first, and keeps the requested order', (
     tester,
   ) async {
     final selected = <NexusDesktopNavItem>[];
@@ -52,18 +57,19 @@ void main() {
       onSelected: selected.add,
     );
 
-    final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-    expect(rail.destinations, hasLength(5));
-    expect(rail.selectedIndex, 1);
-    expect(
-      rail.destinations
-          .cast<NavigationRailDestination>()
-          .map((destination) => (destination.label as Text).data)
-          .toList(),
-      ['Social feed', 'Apps', 'Add', 'Refresh', 'Settings'],
-    );
+    expect(find.byType(NexusBrandMark), findsOneWidget);
+    expect(find.text('Obtainium'), findsOneWidget);
+    expect(find.text('NEXUS'), findsOneWidget);
 
-    for (final label in ['Social feed', 'Apps', 'Add', 'Refresh', 'Settings']) {
+    const labels = ['Social feed', 'Apps', 'Add', 'Refresh', 'Settings'];
+    final topPositions = [
+      for (final label in labels) tester.getTopLeft(find.text(label)).dy,
+    ];
+    for (var i = 1; i < topPositions.length; i++) {
+      expect(topPositions[i], greaterThan(topPositions[i - 1]));
+    }
+
+    for (final label in labels) {
       await tester.tap(find.text(label));
       await tester.pump();
     }
@@ -77,16 +83,33 @@ void main() {
     ]);
   });
 
-  testWidgets('highlights the social feed item when it is selected', (
-    tester,
-  ) async {
+  testWidgets('highlights the selected item', (tester) async {
     await pumpRail(
       tester,
       selectedItem: NexusDesktopNavItem.feed,
       onSelected: (_) {},
     );
+    expect(
+      find.byKey(const ValueKey('nexusDesktopNavSelected-feed')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('nexusDesktopNavSelected-apps')),
+      findsNothing,
+    );
 
-    final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-    expect(rail.selectedIndex, 0);
+    await pumpRail(
+      tester,
+      selectedItem: NexusDesktopNavItem.apps,
+      onSelected: (_) {},
+    );
+    expect(
+      find.byKey(const ValueKey('nexusDesktopNavSelected-apps')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('nexusDesktopNavSelected-feed')),
+      findsNothing,
+    );
   });
 }

@@ -1131,31 +1131,40 @@ class AppsPageState extends State<AppsPage> {
         child: onObtain == null
             ? const SizedBox(width: double.infinity)
             : Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: ConnectedCard(
                   color: cs.primaryContainer,
                   child: Padding(
-                    padding: AppPaddings.cardInner,
+                    padding: const EdgeInsets.all(AppSpacings.lg),
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.system_update_alt_rounded,
-                          color: cs.onPrimaryContainer,
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: cs.primary,
+                            borderRadius: BorderRadius.circular(AppRadii.small),
+                          ),
+                          child: Icon(
+                            Icons.system_update_alt_rounded,
+                            size: 20,
+                            color: cs.onPrimary,
+                          ),
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: AppSpacings.md),
                         Expanded(
                           child: Text(
                             selectedAppIds.isEmpty
                                 ? tr('installUpdateApps')
                                 : tr('installUpdateSelectedApps'),
-                            style: Theme.of(context).textTheme.titleMedium
+                            style: Theme.of(context).textTheme.titleSmall
                                 ?.copyWith(
                                   color: cs.onPrimaryContainer,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w700,
                                 ),
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: AppSpacings.sm),
                         FilledButton(
                           onPressed: onObtain,
                           child: Text(tr('update')),

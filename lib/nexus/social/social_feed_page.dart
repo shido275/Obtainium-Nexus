@@ -25,6 +25,7 @@ class SocialFeedPage extends StatefulWidget {
     this.openUrl,
     this.storageDirectoryProvider,
     this.clock,
+    this.onBack,
   });
 
   final SocialFeedStore? store;
@@ -32,6 +33,7 @@ class SocialFeedPage extends StatefulWidget {
   final SocialOpenUrl? openUrl;
   final SocialStorageDirectoryProvider? storageDirectoryProvider;
   final DateTime Function()? clock;
+  final VoidCallback? onBack;
 
   @override
   State<SocialFeedPage> createState() => SocialFeedPageState();
@@ -246,6 +248,15 @@ class SocialFeedPageState extends State<SocialFeedPage> {
     return null;
   }
 
+  Widget _appBar({List<Widget>? actions}) {
+    final onBack = widget.onBack;
+    return CustomAppBar(
+      title: tr('socialTitle'),
+      leading: onBack == null ? null : BackButton(onPressed: onBack),
+      actions: actions,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -254,7 +265,7 @@ class SocialFeedPageState extends State<SocialFeedPage> {
         backgroundColor: cs.surface,
         body: CustomScrollView(
           slivers: [
-            CustomAppBar(title: tr('socialTitle')),
+            _appBar(),
             const SliverFillRemaining(
               hasScrollBody: false,
               child: Center(child: CircularProgressIndicator()),
@@ -268,7 +279,7 @@ class SocialFeedPageState extends State<SocialFeedPage> {
         backgroundColor: cs.surface,
         body: CustomScrollView(
           slivers: [
-            CustomAppBar(title: tr('socialTitle')),
+            _appBar(),
             SliverPadding(
               padding: AppPaddings.page,
               sliver: SliverToBoxAdapter(
@@ -306,7 +317,7 @@ class SocialFeedPageState extends State<SocialFeedPage> {
         backgroundColor: cs.surface,
         body: CustomScrollView(
           slivers: [
-            CustomAppBar(title: tr('socialTitle')),
+            _appBar(),
             const SliverFillRemaining(
               hasScrollBody: false,
               child: Center(child: CircularProgressIndicator()),
@@ -319,51 +330,56 @@ class SocialFeedPageState extends State<SocialFeedPage> {
       animation: controller,
       builder: (context, _) => Scaffold(
         backgroundColor: cs.surface,
-        body: RefreshIndicator(
-          onRefresh: () => _handleRefresh(controller),
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              CustomAppBar(
-                title: tr('socialTitle'),
-                actions: [_buildRefreshAction(controller)],
-              ),
-              SliverPadding(
-                padding: AppPaddings.page,
-                sliver: SliverToBoxAdapter(
-                  child: _buildHeaderSection(context, controller),
-                ),
-              ),
-              if (controller.entries.isNotEmpty)
-                SliverPadding(
-                  padding: EdgeInsets.only(
-                    left: AppPaddings.page.left,
-                    right: AppPaddings.page.right,
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1080),
+            child: RefreshIndicator(
+              onRefresh: () => _handleRefresh(controller),
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  _appBar(actions: [_buildRefreshAction(controller)]),
+                  SliverPadding(
+                    padding: AppPaddings.page,
+                    sliver: SliverToBoxAdapter(
+                      child: _buildHeaderSection(context, controller),
+                    ),
                   ),
-                  sliver: SliverList.builder(
-                    itemCount: controller.entries.length,
-                    itemBuilder: (context, index) {
-                      final entry = controller.entries[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacings.sm),
-                        child: _buildEntryCard(context, controller, entry),
-                      );
-                    },
+                  if (controller.entries.isNotEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.only(
+                        left: AppPaddings.page.left,
+                        right: AppPaddings.page.right,
+                      ),
+                      sliver: SliverList.builder(
+                        itemCount: controller.entries.length,
+                        itemBuilder: (context, index) {
+                          final entry = controller.entries[index];
+                          return Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacings.sm,
+                            ),
+                            child: _buildEntryCard(context, controller, entry),
+                          );
+                        },
+                      ),
+                    ),
+                  SliverPadding(
+                    padding: AppPaddings.page,
+                    sliver: SliverToBoxAdapter(
+                      child: _buildFeedsSection(context, controller),
+                    ),
                   ),
-                ),
-              SliverPadding(
-                padding: AppPaddings.page,
-                sliver: SliverToBoxAdapter(
-                  child: _buildFeedsSection(context, controller),
-                ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height:
+                          MediaQuery.of(context).padding.bottom +
+                          AppSpacings.xl,
+                    ),
+                  ),
+                ],
               ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height:
-                      MediaQuery.of(context).padding.bottom + AppSpacings.xl,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -386,6 +402,27 @@ class SocialFeedPageState extends State<SocialFeedPage> {
     );
   }
 
+  Widget _sectionLabel(BuildContext context, String label, {Widget? trailing}) {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        ExcludeSemantics(
+          child: Container(
+            width: 4,
+            height: 16,
+            decoration: BoxDecoration(
+              gradient: NexusGradients.accent(cs),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Text(label, style: sectionHeaderTextStyle(context))),
+        ?trailing,
+      ],
+    );
+  }
+
   Widget _buildHeaderSection(
     BuildContext context,
     SocialFeedController controller,
@@ -400,27 +437,144 @@ class SocialFeedPageState extends State<SocialFeedPage> {
         (controller.loading || controller.refreshing) &&
         controller.entries.isEmpty;
     final lastUpdated = controller.lastUpdated;
+    final orbitForeground = NexusGradients.onOrbit(cs);
+    final lastUpdatedLabel = lastUpdated == null
+        ? tr('socialNeverUpdated')
+        : tr('socialLastUpdated', args: [_formatFeedDate(lastUpdated)]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AppSpacings.sectionGap,
       children: [
-        ConnectedCard(
-          color: cs.surfaceContainerHighest,
-          padding: AppPaddings.cardInner,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AppSpacings.sm,
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            gradient: NexusGradients.orbit(cs),
+            borderRadius: BorderRadius.circular(AppRadii.xlarge),
+            boxShadow: [
+              BoxShadow(
+                color: cs.primary.withValues(
+                  alpha: cs.brightness == Brightness.dark ? 0.26 : 0.22,
+                ),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          foregroundDecoration: ShapeDecoration(
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(AppRadii.xlarge),
+              side: BorderSide(color: orbitForeground.withValues(alpha: 0.12)),
+            ),
+          ),
+          child: Stack(
             children: [
-              Text(tr('socialIntro'), style: textTheme.bodyMedium),
-              Text(
-                lastUpdated == null
-                    ? tr('socialNeverUpdated')
-                    : tr(
-                        'socialLastUpdated',
-                        args: [_formatFeedDate(lastUpdated)],
+              Positioned(
+                right: -44,
+                top: -54,
+                child: ExcludeSemantics(
+                  child: Container(
+                    width: 168,
+                    height: 168,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: orbitForeground.withValues(alpha: 0.10),
+                        width: 26,
                       ),
-                style: textTheme.bodySmall?.copyWith(
-                  color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 34,
+                bottom: -68,
+                child: ExcludeSemantics(
+                  child: Container(
+                    width: 120,
+                    height: 120,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: orbitForeground.withValues(alpha: 0.08),
+                        width: 18,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(AppSpacings.xl),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: AppSpacings.md,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: orbitForeground.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(AppRadii.small),
+                            border: Border.all(
+                              color: orbitForeground.withValues(alpha: 0.16),
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.dynamic_feed_rounded,
+                            size: 22,
+                            color: orbitForeground,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacings.md),
+                        Expanded(
+                          child: Text(
+                            tr('socialIntro'),
+                            style: textTheme.bodyLarge?.copyWith(
+                              color: orbitForeground,
+                              fontWeight: FontWeight.w500,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: orbitForeground.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: orbitForeground.withValues(alpha: 0.12),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.schedule_rounded,
+                            size: 14,
+                            color: orbitForeground.withValues(alpha: 0.9),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              lastUpdatedLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelMedium?.copyWith(
+                                color: orbitForeground.withValues(alpha: 0.92),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -432,25 +586,20 @@ class SocialFeedPageState extends State<SocialFeedPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: AppSpacings.sm,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      tr('socialLatestPosts'),
-                      style: sectionHeaderTextStyle(context),
-                    ),
-                  ),
-                  if (controller.refreshing)
-                    const SizedBox(
-                      width: AppIconSizes.small,
-                      height: AppIconSizes.small,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                ],
+              _sectionLabel(
+                context,
+                tr('socialLatestPosts'),
+                trailing: controller.refreshing
+                    ? const SizedBox(
+                        width: AppIconSizes.small,
+                        height: AppIconSizes.small,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
               ),
               if (loadingFirst)
                 ConnectedCard(
-                  color: cs.surfaceContainerHighest,
+                  color: cs.surfaceContainerLow,
                   padding: AppPaddings.cardInner,
                   child: Row(
                     spacing: AppSpacings.md,
@@ -471,7 +620,7 @@ class SocialFeedPageState extends State<SocialFeedPage> {
                 )
               else if (controller.entries.isEmpty)
                 ConnectedCard(
-                  color: cs.surfaceContainerHighest,
+                  color: cs.surfaceContainerLow,
                   padding: AppPaddings.cardInner,
                   child: Text(
                     tr('socialNoEntries'),
@@ -553,91 +702,130 @@ class SocialFeedPageState extends State<SocialFeedPage> {
     final entryKey = '${entry.sourceId}-${entry.id}';
     return ConnectedCard(
       key: ValueKey('socialEntry-$entryKey'),
-      color: cs.surfaceContainerHighest,
+      color: cs.surfaceContainerLow,
       padding: EdgeInsets.zero,
       child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadii.small),
+        borderRadius: BorderRadius.circular(AppRadii.large),
         onTap: () => unawaited(_openPost(entry)),
         child: Padding(
-          padding: AppPaddings.cardInner,
+          padding: const EdgeInsets.all(AppSpacings.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AppSpacings.xs,
+            spacing: AppSpacings.sm,
             children: [
               Row(
                 children: [
-                  Icon(
-                    _kindIcon(kind),
-                    size: AppIconSizes.small,
-                    color: cs.primary,
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      _kindIcon(kind),
+                      size: 16,
+                      color: cs.onPrimaryContainer,
+                    ),
                   ),
-                  const SizedBox(width: AppSpacings.xs),
+                  const SizedBox(width: AppSpacings.sm),
                   Expanded(
                     child: Text(
                       sourceTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.labelMedium?.copyWith(color: cs.primary),
+                      style: textTheme.labelMedium?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   if (entry.publishedAt != null) ...[
                     const SizedBox(width: AppSpacings.sm),
                     Text(
                       _formatFeedDate(entry.publishedAt!),
-                      style: textTheme.bodySmall?.copyWith(
+                      style: textTheme.labelSmall?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ],
               ),
-              const SizedBox(height: AppSpacings.xs),
               Text(
                 entry.title,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: textTheme.titleMedium,
+                style: textTheme.titleMedium?.copyWith(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  height: 1.3,
+                ),
               ),
-              if (entry.summary != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacings.xs),
-                  child: Text(
-                    entry.summary!,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
+              if (entry.summary != null && entry.summary!.trim().isNotEmpty)
+                Text(
+                  entry.summary!,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    height: 1.45,
                   ),
                 ),
-              if (entry.author != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacings.xs),
-                  child: Text(
-                    entry.author!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
+              if (entry.author != null && entry.author!.trim().isNotEmpty)
+                Row(
+                  children: [
+                    Icon(
+                      Icons.person_outline_rounded,
+                      size: 14,
                       color: cs.onSurfaceVariant,
                     ),
-                  ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        entry.author!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   Tooltip(
                     message: tr('socialOpenPost'),
-                    child: TextButton.icon(
+                    child: FilledButton.tonalIcon(
                       key: ValueKey('socialOpen-$entryKey'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                      ),
                       onPressed: () => unawaited(_openPost(entry)),
-                      icon: const Icon(Icons.open_in_new, size: 16),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
                       label: Text(tr('open')),
                     ),
                   ),
+                  const SizedBox(width: AppSpacings.xs),
                   IconButton(
                     key: ValueKey('socialCopy-$entryKey'),
                     tooltip: tr('socialCopyLink'),
                     onPressed: () => unawaited(_copyLink(entry)),
+                    style: IconButton.styleFrom(
+                      backgroundColor: cs.surfaceContainerHigh,
+                      foregroundColor: cs.onSurfaceVariant,
+                      minimumSize: const Size(40, 40),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedSuperellipseBorder(
+                        borderRadius: BorderRadius.circular(AppRadii.small),
+                      ),
+                    ),
                     icon: const Icon(Icons.copy_rounded, size: 18),
                   ),
                 ],
@@ -667,10 +855,10 @@ class SocialFeedPageState extends State<SocialFeedPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AppSpacings.sm,
       children: [
-        Text(tr('socialFeeds'), style: sectionHeaderTextStyle(context)),
+        _sectionLabel(context, tr('socialFeeds')),
         if (controller.sources.isEmpty)
           ConnectedCard(
-            color: cs.surfaceContainerHighest,
+            color: cs.surfaceContainerLow,
             padding: AppPaddings.cardInner,
             child: Text(
               tr('socialNoFeeds'),
@@ -713,16 +901,28 @@ class SocialFeedPageState extends State<SocialFeedPage> {
     final textTheme = Theme.of(context).textTheme;
     return ConnectedCard(
       key: ValueKey('socialFeed-${source.id}'),
-      color: cs.surfaceContainerHighest,
+      color: cs.surfaceContainerLow,
       padding: EdgeInsets.zero,
       child: Row(
         children: [
-          const SizedBox(width: AppSpacings.lg),
-          Icon(_kindIcon(source.kind), color: cs.primary, size: 20),
+          const SizedBox(width: AppSpacings.md),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: cs.primaryContainer.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(AppRadii.small),
+            ),
+            child: Icon(
+              _kindIcon(source.kind),
+              color: cs.onPrimaryContainer,
+              size: 19,
+            ),
+          ),
           const SizedBox(width: AppSpacings.md),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacings.md),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacings.sm),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: AppSpacings.xxs,
@@ -731,13 +931,15 @@ class SocialFeedPageState extends State<SocialFeedPage> {
                     _sourceTitle(source),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleSmall,
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   Text(
                     source.url,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
+                    style: textTheme.labelSmall?.copyWith(
                       color: cs.onSurfaceVariant,
                     ),
                   ),

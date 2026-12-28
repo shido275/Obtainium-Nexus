@@ -328,13 +328,16 @@ class AppListTile extends StatelessWidget {
     );
   }
 
-  Widget _authorText() {
+  Widget _authorText(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Text(
       tr('byX', args: [appInMemory.author]),
       maxLines: 1,
-      style: TextStyle(
-        overflow: TextOverflow.ellipsis,
-        fontWeight: _app.pinned ? FontWeight.bold : FontWeight.normal,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: cs.onSurfaceVariant,
+        fontWeight: _app.pinned ? FontWeight.w600 : FontWeight.w500,
+        letterSpacing: 0,
       ),
     );
   }
@@ -387,38 +390,53 @@ class AppListTile extends StatelessWidget {
     final hasAutoDisabledSetting = activeAutoDisabledSettingNotices(
       _app,
     ).isNotEmpty;
+    final metrics = AppTileMetrics(settingsProvider.appListDensity);
     final Widget trailingRow = LayoutBuilder(
-      builder: (_, constraints) => Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (hasUpdate) ...[
-            // On TV, keep the tile a single focus stop: updating is available
-            // from the detail pane and the list's update banner.
-            if (isTV)
-              ExcludeFocus(child: _updateButton(context))
-            else
-              _updateButton(context),
-            const SizedBox(width: AppSpacings.elementGap),
-          ],
-          if (isTV)
-            ExcludeFocus(
-              child: _VersionLabel(
+      builder: (_, constraints) {
+        final updateButton = hasUpdate ? _updateButton(context) : null;
+        if (isTV) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (updateButton != null) ...[
+                // On TV, keep the tile a single focus stop: updating is
+                // available from the detail pane and the list's update
+                // banner.
+                ExcludeFocus(child: updateButton),
+                const SizedBox(width: AppSpacings.elementGap),
+              ],
+              ExcludeFocus(
+                child: _VersionLabel(
+                  appInMemory: appInMemory,
+                  settingsProvider: settingsProvider,
+                  maxWidth: math.min(constraints.maxWidth / 3, 200),
+                  showChangesFn: showChangesFn,
+                ),
+              ),
+            ],
+          );
+        }
+        if (metrics.isDense) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (updateButton != null) ...[
+                updateButton,
+                const SizedBox(width: AppSpacings.elementGap),
+              ],
+              _VersionLabel(
                 appInMemory: appInMemory,
                 settingsProvider: settingsProvider,
                 maxWidth: math.min(constraints.maxWidth / 3, 200),
                 showChangesFn: showChangesFn,
               ),
-            )
-          else
-            _VersionLabel(
-              appInMemory: appInMemory,
-              settingsProvider: settingsProvider,
-              maxWidth: math.min(constraints.maxWidth / 3, 200),
-              showChangesFn: showChangesFn,
-            ),
-        ],
-      ),
+            ],
+          );
+        }
+        return updateButton ?? const SizedBox.shrink();
+      },
     );
 
     final disableSwipe = settingsProvider.disableSwipeActions;
@@ -525,7 +543,6 @@ class AppListTile extends StatelessWidget {
                     ),
             ),
             child: () {
-              final metrics = AppTileMetrics(settingsProvider.appListDensity);
               final tileShape = borderRadius != null
                   ? RoundedSuperellipseBorder(borderRadius: borderRadius!)
                   : Theme.of(context).listTileTheme.shape;
@@ -533,12 +550,11 @@ class AppListTile extends StatelessWidget {
                 autofocus: autofocus,
                 shape: tileShape,
                 tileColor: _app.pinned
-                    ? Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.10)
+                    ? cs.primaryContainer.withValues(alpha: 0.32)
                     : Colors.transparent,
-                selectedTileColor: Theme.of(context).colorScheme.primary
-                    .withValues(alpha: _app.pinned ? 0.2 : 0.1),
+                selectedTileColor: cs.primaryContainer.withValues(
+                  alpha: _app.pinned ? 0.78 : 0.58,
+                ),
                 selected: multiSelected || detailSelected,
                 visualDensity: metrics.visualDensity,
                 minVerticalPadding: metrics.minVerticalPadding,
@@ -565,12 +581,14 @@ class AppListTile extends StatelessWidget {
                     Flexible(
                       child: Text(
                         maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         appInMemory.name,
-                        style: TextStyle(
-                          overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontSize: 15,
+                          color: cs.onSurface,
                           fontWeight: _app.pinned
-                              ? FontWeight.bold
-                              : FontWeight.normal,
+                              ? FontWeight.w700
+                              : FontWeight.w600,
                         ),
                       ),
                     ),
@@ -610,13 +628,25 @@ class AppListTile extends StatelessWidget {
                 ),
                 subtitle: metrics.isDense
                     ? null
-                    : _app.hasPendingRepoRename
-                    ? Column(
+                    : Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [_authorText(), _repoMovedRow(context)],
-                      )
-                    : _authorText(),
+                        children: [
+                          _authorText(context),
+                          if (_app.hasPendingRepoRename) _repoMovedRow(context),
+                          if (!isTV) ...[
+                            const SizedBox(height: 2),
+                            _VersionLabel(
+                              appInMemory: appInMemory,
+                              settingsProvider: settingsProvider,
+                              maxWidth: 320,
+                              showChangesFn: showChangesFn,
+                              alignEnd: false,
+                              compact: true,
+                            ),
+                          ],
+                        ],
+                      ),
                 trailing: downloadProgress != null
                     ? DownloadProgressTrailing(
                         progress: downloadProgress,
@@ -1095,12 +1125,16 @@ class _VersionLabel extends StatelessWidget {
   final SettingsProvider settingsProvider;
   final double maxWidth;
   final VoidCallback? showChangesFn;
+  final bool alignEnd;
+  final bool compact;
 
   const _VersionLabel({
     required this.appInMemory,
     required this.settingsProvider,
     required this.maxWidth,
     required this.showChangesFn,
+    this.alignEnd = true,
+    this.compact = false,
   });
 
   @override
@@ -1114,17 +1148,21 @@ class _VersionLabel extends StatelessWidget {
     final isDense = settingsProvider.appListDensity == AppListDensity.dense;
 
     Widget content = Padding(
-      padding: isDense
+      padding: compact
+          ? EdgeInsets.zero
+          : isDense
           ? const EdgeInsets.symmetric(horizontal: 4)
           : const EdgeInsets.all(4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: alignEnd
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           Container(
             constraints: BoxConstraints(maxWidth: maxWidth),
             child: DefaultTextStyle.merge(
-              style: TextStyle(fontSize: isDense ? 11 : 14),
+              style: TextStyle(fontSize: compact ? 12.5 : (isDense ? 11 : 14)),
               child: Directionality(
                 // The "old → new" version transition uses an LTR-only arrow
                 // glyph; under an RTL Directionality it gets bidi-mirrored
@@ -1136,10 +1174,11 @@ class _VersionLabel extends StatelessWidget {
                 child: Text(
                   installedVersionText(app),
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
+                  textAlign: alignEnd ? TextAlign.end : TextAlign.start,
                   style: TextStyle(
                     fontStyle: isVersionPseudo(app) ? FontStyle.italic : null,
                     color: updateColor,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -1148,9 +1187,9 @@ class _VersionLabel extends StatelessWidget {
           Text(
             changesLabel(app, showChangesFn != null),
             style: TextStyle(
-              fontStyle: FontStyle.italic,
               color: updateColor,
-              fontSize: isDense ? 10 : 13,
+              fontSize: compact ? 11.5 : (isDense ? 10 : 13),
+              fontWeight: FontWeight.w500,
               decoration: showChangesFn == null
                   ? TextDecoration.none
                   : TextDecoration.underline,

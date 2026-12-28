@@ -140,6 +140,7 @@ void main() {
     required SocialFeedStore store,
     required SocialFeedService service,
     SocialOpenUrl? openUrl,
+    VoidCallback? onBack,
   }) async {
     tester.view.physicalSize = const Size(1000, 3600);
     tester.view.devicePixelRatio = 1.0;
@@ -152,6 +153,7 @@ void main() {
           service: service,
           clock: _fixedNow,
           openUrl: openUrl ?? (url) async => true,
+          onBack: onBack,
         ),
       ),
     );
@@ -476,6 +478,38 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('openSocialFeed')), findsOneWidget);
+  });
+
+  testWidgets('uses the supplied back action when hosted by the home page', (
+    tester,
+  ) async {
+    final store = _MemorySocialFeedStore();
+    final service = _FakeSocialFeedService((source) async {
+      if (source.url == socialDefaultGitHubFeedUrl) {
+        return _resultFor(source, _atomFeed);
+      }
+      if (source.url == socialDefaultGitLabFeedUrl) {
+        return _resultFor(source, _gitLabFeed);
+      }
+      throw const SocialFeedException(
+        SocialFeedErrorKind.httpStatus,
+        'not found',
+        statusCode: 404,
+      );
+    });
+    var backTaps = 0;
+    await pumpPage(
+      tester,
+      store: store,
+      service: service,
+      onBack: () => backTaps++,
+    );
+
+    final backButton = find.byType(BackButton);
+    expect(backButton, findsOneWidget);
+    await tester.tap(backButton);
+    await tester.pump();
+    expect(backTaps, 1);
   });
 
   testWidgets('restores defaults from an intentionally empty saved list', (

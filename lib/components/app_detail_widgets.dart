@@ -75,7 +75,7 @@ class AppHeaderCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final content = Padding(
-      padding: AppPaddings.cardInner,
+      padding: const EdgeInsets.all(AppSpacings.xl),
       child: Row(
         children: [
           icon,
@@ -86,9 +86,15 @@ class AppHeaderCard extends StatelessWidget {
               children: [
                 Text(
                   name,
-                  style: tt.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.titleMedium?.copyWith(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    height: 1.25,
+                  ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
                   tr('byX', args: [author]),
                   style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
@@ -101,27 +107,30 @@ class AppHeaderCard extends StatelessWidget {
             ExcludeSemantics(
               child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacings.md,
-                  vertical: 6,
+                  horizontal: 14,
+                  vertical: 9,
                 ),
-                decoration: BoxDecoration(
-                  color: cs.secondaryContainer,
-                  borderRadius: BorderRadius.circular(AppRadii.small),
+                decoration: ShapeDecoration(
+                  color: cs.primary,
+                  shape: const StadiumBorder(),
+                  shadows: [
+                    BoxShadow(
+                      color: cs.primary.withValues(alpha: 0.28),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.play_arrow,
-                      size: 18,
-                      color: cs.onSecondaryContainer,
-                    ),
+                    Icon(Icons.play_arrow, size: 18, color: cs.onPrimary),
                     const SizedBox(width: 4),
                     Text(
                       tr('open'),
                       style: tt.labelLarge?.copyWith(
-                        color: cs.onSecondaryContainer,
-                        fontWeight: FontWeight.w600,
+                        color: cs.onPrimary,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],

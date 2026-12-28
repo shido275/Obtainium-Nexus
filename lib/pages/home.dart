@@ -9,6 +9,7 @@ import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/ui_widgets.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/nexus/platform/desktop_navigation_rail.dart';
+import 'package:obtainium/nexus/platform/dual_fab_bar.dart';
 import 'package:obtainium/nexus/platform/desktop_tray.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/nexus/platform/single_instance.dart';
@@ -437,10 +438,15 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final settingsProvider = context.watch<SettingsProvider>();
     final isTV = context.select<SettingsProvider, bool>((p) => p.isTV);
+    final cs = Theme.of(context).colorScheme;
 
     final layoutWidth = MediaQuery.sizeOf(context).width;
     final useLargeScreen = isTV || layoutWidth >= 840;
     final useTwoPane = useLargeScreen && !settingsProvider.alwaysUsePhoneLayout;
+    final showDesktopRail =
+        NexusPlatform.isDesktop &&
+        layoutWidth >= 1080 &&
+        !settingsProvider.isTV;
 
     final detailPane =
         selectedAppId != null &&
@@ -491,6 +497,7 @@ class _HomePageState extends State<HomePage> {
 
     void onFeedPressed() {
       settingsProvider.selectionClick();
+      FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
         _showSocialFeed = true;
         _socialFeedOpened = true;
@@ -523,9 +530,12 @@ class _HomePageState extends State<HomePage> {
 
     // Use the same extended (icon + label) FABs on every layout, so the
     // tablet/two-pane UI matches mobile.
+    final fabShape = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.circular(AppRadii.fab),
+    );
     final actionsFab = TvFocusRing(
-      borderRadius: AppRadii.medium,
-      shape: const StadiumBorder(),
+      borderRadius: AppRadii.fab,
+      shape: fabShape,
       child: FloatingActionButton.extended(
         heroTag: null,
         onPressed: onActionsPressed,
@@ -538,8 +548,26 @@ class _HomePageState extends State<HomePage> {
       heroTag: null,
       onPressed: onAddPressed,
       tooltip: tr('addApp'),
-      icon: const Icon(Icons.add),
+      icon: const Icon(Icons.add_rounded),
       label: Text(tr('add')),
+      backgroundColor: cs.primary,
+      foregroundColor: cs.onPrimary,
+      shape: fabShape,
+    );
+    final feedFabExtended = FloatingActionButton.extended(
+      heroTag: null,
+      onPressed: onFeedPressed,
+      tooltip: tr('socialTitle'),
+      icon: const Icon(Icons.dynamic_feed_rounded),
+      label: Text(tr('socialTitle')),
+      backgroundColor: cs.surfaceContainerHigh,
+      foregroundColor: cs.primary,
+      elevation: 2,
+      highlightElevation: 4,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(AppRadii.fab),
+        side: BorderSide(color: nexusHairline(cs)),
+      ),
     );
 
     final loadingApps = context.select<AppsProvider, bool>(
@@ -548,11 +576,27 @@ class _HomePageState extends State<HomePage> {
 
     // On TV the add-app and actions affordances live in the list itself (a
     // FAB would overlap the tiles and is awkward to reach with a remote).
+    final showDualFab =
+        !isTV &&
+        !appsSelecting &&
+        !loadingApps &&
+        !showDesktopRail &&
+        !_showSocialFeed;
     final Widget? fab = isTV
         ? null
         : appsSelecting
         ? actionsFab
-        : (loadingApps ? null : createFabExtended);
+        : (loadingApps
+              ? null
+              : (showDualFab
+                    ? NexusDualFabBar(
+                        start: feedFabExtended,
+                        end: createFabExtended,
+                      )
+                    : createFabExtended));
+    final fabLocation = showDualFab
+        ? FloatingActionButtonLocation.centerFloat
+        : null;
 
     final Widget content;
     if (useTwoPane) {
@@ -568,6 +612,7 @@ class _HomePageState extends State<HomePage> {
               backgroundColor: Colors.transparent,
               body: appsPage,
               floatingActionButton: fab,
+              floatingActionButtonLocation: fabLocation,
             ),
           ),
           const VerticalDivider(width: 1),
@@ -593,15 +638,14 @@ class _HomePageState extends State<HomePage> {
         index: _showSocialFeed ? 0 : 1,
         sizing: StackFit.expand,
         children: [
-          SocialFeedPage(key: socialFeedPageKey),
+          SocialFeedPage(
+            key: socialFeedPageKey,
+            onBack: showDesktopRail ? null : onAppsPressed,
+          ),
           appsBody,
         ],
       );
     }
-    final showDesktopRail =
-        NexusPlatform.isDesktop &&
-        layoutWidth >= 1080 &&
-        !settingsProvider.isTV;
     if (showDesktopRail) {
       body = Row(
         children: [
@@ -611,7 +655,6 @@ class _HomePageState extends State<HomePage> {
                 : NexusDesktopNavItem.apps,
             onSelected: onDesktopNavSelected,
           ),
-          const VerticalDivider(width: 1),
           Expanded(child: body),
         ],
       );
@@ -635,17 +678,26 @@ class _HomePageState extends State<HomePage> {
     };
 
     final page = PopScope(
-      canPop: selectedAppId == null,
+      canPop: selectedAppId == null && !_showSocialFeed,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         // The first BACK while editing dismisses the keyboard only.
         if (isEditingTextField()) return;
+        if (_showSocialFeed) {
+          setState(() {
+            _showSocialFeed = false;
+          });
+          return;
+        }
         clearSelectedApp();
       },
       child: Scaffold(
         backgroundColor: Theme.of(context).colorScheme.surface,
         body: body,
         floatingActionButton: (useTwoPane || _showSocialFeed) ? null : fab,
+        floatingActionButtonLocation: (useTwoPane || _showSocialFeed)
+            ? null
+            : fabLocation,
       ),
     );
     if (!NexusPlatform.isDesktop) return page;

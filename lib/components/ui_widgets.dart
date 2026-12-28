@@ -458,22 +458,43 @@ class EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ExcludeSemantics(
-              child: Icon(
-                icon,
-                size: 56,
-                color: colorScheme.onSurfaceVariant,
-                // The message is rendered below (announced once by the Text).
-                semanticLabel: message,
+              child: Container(
+                width: 92,
+                height: 92,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      colorScheme.primaryContainer.withValues(alpha: 0.95),
+                      colorScheme.surfaceContainerHigh,
+                    ],
+                  ),
+                  border: Border.all(color: nexusHairline(colorScheme)),
+                ),
+                child: Icon(
+                  icon,
+                  size: 38,
+                  color: colorScheme.primary,
+                  // The message is rendered below (announced once by the Text).
+                  semanticLabel: message,
+                ),
               ),
             ),
             if (message != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                message!,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+              const SizedBox(height: 20),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: Text(
+                  message!,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
               ),
             ],
           ],
@@ -670,20 +691,46 @@ class ActionListTile extends StatelessWidget {
 }
 
 class CustomAppBar extends StatelessWidget {
-  const CustomAppBar({super.key, required this.title, this.actions});
+  const CustomAppBar({
+    super.key,
+    required this.title,
+    this.actions,
+    this.leading,
+  });
 
   final String title;
   final List<Widget>? actions;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final actionRow = actions == null || actions!.isEmpty
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(right: AppSpacings.sm),
+            child: Row(mainAxisSize: MainAxisSize.min, children: actions!),
+          );
     return SliverAppBar(
       pinned: true,
       // Root pages have nothing to pop so no leading is shown; pushed pages
       // (Settings, Add app) get the standard back button.
       automaticallyImplyLeading: true,
-      title: Text(title),
-      actions: actions,
+      leading: leading,
+      toolbarHeight: 68,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      backgroundColor: cs.surface,
+      surfaceTintColor: Colors.transparent,
+      titleSpacing: AppSpacings.lg,
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: tt.titleLarge?.copyWith(fontSize: 24, letterSpacing: -0.5),
+      ),
+      actions: actionRow == null ? null : [actionRow],
     );
   }
 }
@@ -858,14 +905,24 @@ class CardTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final effectiveRadius =
         borderRadius ?? BorderRadius.circular(connectedTileBigRadius);
     final shape = RoundedSuperellipseBorder(borderRadius: effectiveRadius);
-    return ClipPath(
-      clipper: _TileClipper(shape),
-      child: Material(
-        color: color ?? Theme.of(context).colorScheme.surfaceContainerLow,
-        child: Padding(padding: padding, child: child),
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: effectiveRadius,
+          side: BorderSide(color: nexusHairline(cs), width: 1),
+        ),
+      ),
+      child: ClipPath(
+        clipper: _TileClipper(shape),
+        child: Material(
+          color: color ?? cs.surfaceContainerLow,
+          child: Padding(padding: padding, child: child),
+        ),
       ),
     );
   }
@@ -884,9 +941,25 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: padding,
-      child: Text(label, style: sectionHeaderTextStyle(context)),
+      child: Row(
+        children: [
+          ExcludeSemantics(
+            child: Container(
+              width: 4,
+              height: 16,
+              decoration: BoxDecoration(
+                gradient: NexusGradients.accent(cs),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, style: sectionHeaderTextStyle(context))),
+        ],
+      ),
     );
   }
 }

@@ -528,7 +528,9 @@ class _AppPageState extends State<AppPage> {
             onPressed: _closePage,
           )
         : null,
-    title: title == null ? null : Text(title),
+    title: title == null
+        ? null
+        : Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
   );
 
   Widget _getPrimaryButton(
@@ -850,24 +852,52 @@ class _AppPageState extends State<AppPage> {
 
   Widget _buildHeaderSection(AppInMemory? app) {
     final installed = app?.installedInfo != null;
-    return _buildSection(
-      true,
-      true,
-      padding: EdgeInsets.zero,
-      children: [
-        AppHeaderCard(
-          icon: AppIcon(bytes: app?.icon, size: 56, radius: 14),
-          name: app?.name ?? tr('app'),
-          author: app?.author ?? tr('unknown'),
-          isTV: settingsProvider.isTV,
-          onOpen: installed
-              ? () {
-                  settingsProvider.lightImpact();
-                  packageManager.openApp(app!.app.id);
-                }
-              : null,
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(connectedTileBigRadius);
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: AppPaddings.page,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: ShapeDecoration(
+            shape: RoundedSuperellipseBorder(
+              borderRadius: radius,
+              side: BorderSide(color: nexusHairline(cs)),
+            ),
+          ),
+          child: ClipRSuperellipse(
+            borderRadius: radius,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(
+                      cs.primaryContainer,
+                      cs.surfaceContainerLow,
+                      0.1,
+                    )!,
+                    cs.surfaceContainerLow,
+                  ],
+                ),
+              ),
+              child: AppHeaderCard(
+                icon: AppIcon(bytes: app?.icon, size: 56, radius: 14),
+                name: app?.name ?? tr('app'),
+                author: app?.author ?? tr('unknown'),
+                isTV: settingsProvider.isTV,
+                onOpen: installed
+                    ? () {
+                        settingsProvider.lightImpact();
+                        packageManager.openApp(app!.app.id);
+                      }
+                    : null,
+              ),
+            ),
+          ),
         ),
-      ],
+      ),
     );
   }
 
@@ -1453,10 +1483,10 @@ class _AppPageState extends State<AppPage> {
                 ),
                 Container(
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    color: Theme.of(context).colorScheme.surfaceContainerLow,
                     border: Border(
                       top: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant,
+                        color: nexusHairline(Theme.of(context).colorScheme),
                       ),
                     ),
                   ),
