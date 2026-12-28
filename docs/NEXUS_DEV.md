@@ -344,6 +344,6 @@ When the user says exactly **"giv it"** (and only then), run this checklist:
 Current state (2026-12-27):
 
 - `.github/workflows/release.yml` runs on manual dispatch. Jobs `build-android`, `build-linux`, `build-windows`, `build-macos` and `build-ios` build the package sets listed above. The `release` job creates the `v<version>` tag and a draft release with `secrets.GITHUB_TOKEN`, and attaches the built files. It does not bump `pubspec.yaml`; the version stays as upstream unless the user says to change it.
-- The v1.7.6 run built APKs, Linux tar.gz, Windows ZIP, macOS ZIP and iOS IPA on GitHub runners. The AAB, MSI, EXE, DMG and extra Linux packages come from `packaging/` scripts and have not yet been run on GitHub runners.
-- Android APKs/AAB, Windows EXE/MSI and iOS IPA are signed when the optional secrets in "Release signing (optional)" are set (P0.10); without them those jobs build unsigned outputs. macOS stays ad-hoc signed and Linux packages are not signed. P1 core port code is in place; real-OS smoke tests are still open.
+- The v1.7.6-nexus.3 run built all five targets on GitHub runners, but its unsigned Android APKs were rejected by Android as invalid packages. The v1.7.6-nexus.4 run adds Android signing secrets, signs and verifies all eight APKs and the AAB, and publishes 20 assets.
+- Android APKs/AAB are signed and verified on every release; the workflow fails when the Android secrets are missing. Windows EXE/MSI and iOS IPA remain unsigned until their optional secrets are set. macOS stays ad-hoc signed and Linux packages are not signed. P1 core port code is in place; real-OS smoke tests are still open.
 - The tag and version scheme for Nexus builds is still decision 8 in `PLAN.md`.
