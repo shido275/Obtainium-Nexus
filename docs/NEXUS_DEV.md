@@ -334,8 +334,10 @@ The secrets are passed only to the steps that need them. Signing files live in `
 
 ## Self-update version matching
 
-- Nexus release tags use `v<base>-nexus.<build>` (for example `v1.7.6-nexus.4`), while Android reports the APK `versionName` from `pubspec.yaml` (`1.7.6`). `lib/nexus/release/nexus_release_version.dart` matches the installed base version to the Nexus tag for the self-tracking app IDs only (`io.github.shido275.obtainiumnexus`, `.fdroid` and `.debug`). Version detection, version reconciliation and the update-badge decision use this match, so the badge clears after an install.
-- A real base version change (for example installed `1.7.6` and remote `v1.7.7-nexus.1`) is still an update. Two Nexus tags with the same base version cannot be ordered from the APK version name: a same-base hotfix needs one manual install, or a `pubspec.yaml` version bump at release time.
+- Nexus release tags use `v<base>-nexus.<build>` (for example `v1.7.6-nexus.6`). `lib/nexus/release/nexus_release_version.dart` parses the base version and Nexus build number, and compares the build number when both the installed version and the release tag are Nexus versions of the same base. This applies only to the self-tracking app IDs (`io.github.shido275.obtainiumnexus`, `.fdroid` and `.debug`). Version detection, version reconciliation and the update-badge decision use this match.
+- The `build-android` job passes the Nexus release tag without the leading `v` as Flutter's `--build-name`, so Android reports `1.7.6-nexus.6` as the installed `versionName`. Reconciliation adopts this on-device value, so later releases compare their build numbers and the badge clears after an install.
+- An install built before this version-name stamping reports only the base version (`1.7.6`). When the tracked version is a Nexus tag, reconciliation keeps that tag so a newer Nexus build still shows as an update. When the tracked version is only the base version, it cannot identify the installed Nexus build and the next Nexus release is adopted as current once.
+- A real base version change (for example installed `1.7.6-nexus.6` and remote `v1.7.7-nexus.1`) follows the normal update rules.
 
 ## Release trigger: "giv it"
 

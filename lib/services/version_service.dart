@@ -327,12 +327,12 @@ bool versionDetectionPossible({
     return false;
   }
   if (realInstalledVersion == null || trackedVersion == null) return false;
-  if (nexusSelfReleaseMatchesInstalled(
+  if (nexusSelfReleaseSameBase(
         appId: appId,
         installed: realInstalledVersion,
         remote: latestVersion,
       ) ||
-      nexusSelfReleaseMatchesInstalled(
+      nexusSelfReleaseSameBase(
         appId: appId,
         installed: trackedVersion,
         remote: latestVersion,
@@ -374,15 +374,30 @@ String? reconcileTrackedVersion({
   String? appId,
 }) {
   if (trackedVersion == null) return null;
+  if (isNexusSelfApp(appId)) {
+    final trackedRelease = parseNexusReleaseVersion(trackedVersion);
+    final realRelease = realInstalledVersion == null
+        ? null
+        : parseNexusReleaseVersion(realInstalledVersion);
+    if (realRelease != null && realRelease != trackedRelease) {
+      return realInstalledVersion;
+    }
+    final latestRelease = parseNexusReleaseVersion(latestVersion);
+    if (latestRelease != null &&
+        nexusComparableBaseVersion(trackedVersion) == latestRelease.base) {
+      if (trackedRelease != null) return null;
+      if (realInstalledVersion == null ||
+          realRelease != null ||
+          nexusComparableBaseVersion(realInstalledVersion) ==
+              latestRelease.base) {
+        return trackedVersion == latestVersion ? null : latestVersion;
+      }
+    }
+  }
   var current = trackedVersion;
   var changed = false;
 
   bool sameRelease(String version) =>
-      nexusSelfReleaseMatchesInstalled(
-        appId: appId,
-        installed: version,
-        remote: latestVersion,
-      ) ||
       installedMatchesRemote(installed: version, remote: latestVersion);
 
   void collapseIfSameRelease(String version) {
@@ -441,16 +456,16 @@ bool isAppUpdateable(App app, SettingsProvider settingsProvider) {
   if (installed == null || installed == latest) {
     return false;
   }
-  if (nexusSelfReleaseMatchesInstalled(
-    appId: app.id,
-    installed: installed,
-    remote: latest,
-  )) {
-    return false;
-  }
   if (app.skippedVersion != null && app.skippedVersion == latest) {
     return false;
   }
+  final selfUpdate = nexusSelfReleaseUpdateAvailable(
+    appId: app.id,
+    installed: installed,
+    remote: latest,
+  );
+  if (selfUpdate == false) return false;
+  if (selfUpdate == true) return true;
   // A pseudo-version (track-only, or no version detection) carries no real
   // ordering, so any difference is an update and "hide downgrades" can't apply.
   if (!settingsProvider.hideDowngrades || isVersionPseudo(app)) {

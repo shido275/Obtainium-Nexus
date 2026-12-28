@@ -68,19 +68,29 @@ jobs:
           echo "Android signing secrets found; APKs and AAB will be signed."
 
       - name: Build APKs and AAB
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
+          set -euo pipefail
           flutter pub get
+          VERSION=$(grep -oP '^version: [^+]+' pubspec.yaml | tail -c +10)
+          RELEASE_TAG="${RELEASE_TAG:-v$VERSION}"
+          BUILD_NAME_ARGS=()
+          if [[ "$RELEASE_TAG" =~ ^v?([0-9]+(\.[0-9]+)+-nexus\.[0-9]+)$ ]]; then
+            BUILD_NAME_ARGS=(--build-name="${BASH_REMATCH[1]}")
+            echo "Using Android versionName ${BASH_REMATCH[1]}."
+          fi
           # TODO: Remove once Flutter's libdartjni.so no longer embeds a non-reproducible build ID
           sed -i -e 's/-Wl,/-Wl,--build-id=none,/' ${PUB_CACHE:-$HOME/.pub-cache}/hosted/*/jni-*/src/CMakeLists.txt
           echo "Building signed APKs and AAB."
-          flutter build apk --flavor normal && flutter build apk --split-per-abi --flavor normal
+          flutter build apk --flavor normal "${BUILD_NAME_ARGS[@]}" && flutter build apk --split-per-abi --flavor normal "${BUILD_NAME_ARGS[@]}"
           for file in build/app/outputs/flutter-apk/app-*normal*.apk*; do mv "$file" "${file//-normal/}"; done
-          flutter build appbundle --flavor normal
+          flutter build appbundle --flavor normal "${BUILD_NAME_ARGS[@]}"
           AAB=$(find build/app/outputs/bundle -type f -name '*.aab' | head -n 1)
           test -n "$AAB"
           mkdir -p build/nexus-android
           cp "$AAB" build/nexus-android/app-release.aab
-          flutter build apk --flavor fdroid -t lib/main_fdroid.dart && flutter build apk --split-per-abi --flavor fdroid -t lib/main_fdroid.dart
+          flutter build apk --flavor fdroid -t lib/main_fdroid.dart "${BUILD_NAME_ARGS[@]}" && flutter build apk --split-per-abi --flavor fdroid -t lib/main_fdroid.dart "${BUILD_NAME_ARGS[@]}"
           rm -f ./build/app/outputs/flutter-apk/*.sha1
           ls -l ./build/app/outputs/flutter-apk/ ./build/nexus-android/
 
