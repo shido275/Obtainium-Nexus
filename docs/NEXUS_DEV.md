@@ -326,6 +326,11 @@ Secret values and workflow behavior:
 
 The secrets are passed only to the steps that need them. Signing files live in `$RUNNER_TEMP` or are removed in `if: always()` cleanup steps. Never commit keystores, certificates, profiles or `android/key.properties`. After the first signed release, add the signing certificate fingerprints to `README.md`.
 
+## Self-update version matching
+
+- Nexus release tags use `v<base>-nexus.<build>` (for example `v1.7.6-nexus.4`), while Android reports the APK `versionName` from `pubspec.yaml` (`1.7.6`). `lib/nexus/release/nexus_release_version.dart` matches the installed base version to the Nexus tag for the self-tracking app IDs only (`io.github.shido275.obtainiumnexus`, `.fdroid` and `.debug`). Version detection, version reconciliation and the update-badge decision use this match, so the badge clears after an install.
+- A real base version change (for example installed `1.7.6` and remote `v1.7.7-nexus.1`) is still an update. Two Nexus tags with the same base version cannot be ordered from the APK version name: a same-base hotfix needs one manual install, or a `pubspec.yaml` version bump at release time.
+
 ## Release trigger: "giv it"
 
 When the user says exactly **"giv it"** (and only then), run this checklist:
@@ -344,6 +349,6 @@ When the user says exactly **"giv it"** (and only then), run this checklist:
 Current state (2026-12-27):
 
 - `.github/workflows/release.yml` runs on manual dispatch. Jobs `build-android`, `build-linux`, `build-windows`, `build-macos` and `build-ios` build the package sets listed above. The `release` job creates the `v<version>` tag and a draft release with `secrets.GITHUB_TOKEN`, and attaches the built files. It does not bump `pubspec.yaml`; the version stays as upstream unless the user says to change it.
-- The v1.7.6-nexus.3 run built all five targets on GitHub runners, but its unsigned Android APKs were rejected by Android as invalid packages. The v1.7.6-nexus.4 run adds Android signing secrets, signs and verifies all eight APKs and the AAB, and publishes 20 assets.
+- The v1.7.6-nexus.3 run built all five targets on GitHub runners, but its unsigned Android APKs were rejected by Android as invalid packages. The v1.7.6-nexus.4 run adds Android signing secrets, signs and verifies all eight APKs and the AAB, and publishes 20 assets. The v1.7.6-nexus.5 run adds the self-update release-tag match and publishes 20 assets; installed v1.7.6-nexus.4 builds need one refresh and update (or a manual APK install) to reach it.
 - Android APKs/AAB are signed and verified on every release; the workflow fails when the Android secrets are missing. Windows EXE/MSI and iOS IPA remain unsigned until their optional secrets are set. macOS stays ad-hoc signed and Linux packages are not signed. P1 core port code is in place; real-OS smoke tests are still open.
 - The tag and version scheme for Nexus builds is still decision 8 in `PLAN.md`.

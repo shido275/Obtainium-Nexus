@@ -215,6 +215,7 @@ extension AppsProviderLifecycle on AppsProvider {
         app.app,
         source: source,
       ),
+      appId: app.app.id,
     );
   }
 
@@ -264,6 +265,7 @@ extension AppsProviderLifecycle on AppsProvider {
       latestVersion: app.latestVersion,
       versionDetectionIsStandard: versionDetectionIsStandard,
       naiveStandardVersionDetection: naiveStandardVersionDetection,
+      appId: app.id,
     );
     if (correctedInstalledVersion != null &&
         correctedInstalledVersion != app.installedVersion) {
