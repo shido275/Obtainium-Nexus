@@ -60,4 +60,40 @@ void main() {
     expect(find.text('ABI: arm64-v8a'), findsOneWidget);
     expect(find.text('Universal'), findsOneWidget);
   });
+
+  testWidgets('hides architecture help when no Android ABIs are available', (
+    tester,
+  ) async {
+    const app = App(
+      id: 'com.example.host',
+      url: 'https://example.com/app',
+      author: 'Example',
+      name: 'Example',
+      latestVersion: '1.0.0',
+      apkUrls: [MapEntry('app.exe', 'https://example.com/app.exe')],
+      preferredApkIndex: 0,
+      additionalSettings: {},
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SettingsProvider>(
+        create: (_) => SettingsProvider(),
+        child: const MaterialApp(
+          home: Scaffold(
+            body: AppFilePicker(app: app, archs: []),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Pick a package'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text && widget.style?.fontStyle == FontStyle.italic,
+      ),
+      findsNothing,
+    );
+  });
 }

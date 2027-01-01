@@ -130,6 +130,10 @@ void _coerceAdditionalSettingTypes(
   }
 }
 
+void _migratePackageFormat(Map<String, dynamic> json) {
+  json['packageFormat'] = PackageFormat.fromJson(json['packageFormat']).name;
+}
+
 /// Normalises `apkUrls` to the current 2D-list JSON format.
 void _migrateApkUrlsFormat(Map<String, dynamic> json) {
   if (json['apkUrls'] == null) return;
@@ -346,6 +350,7 @@ Map<String, dynamic> appJSONCompatibilityModifiers(Map<String, dynamic> json) {
     preferredApkIndex = 0;
   }
   json['preferredApkIndex'] = preferredApkIndex;
+  _migratePackageFormat(json);
   _migrateApkUrlsFormat(json);
 
   if (additionalSettings['autoApkFilterByArch'] == null) {

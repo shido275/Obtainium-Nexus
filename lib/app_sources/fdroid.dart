@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:html/parser.dart';
 import 'package:http/http.dart';
@@ -10,6 +9,7 @@ import 'package:obtainium/app_sources/gitlab.dart';
 import 'package:obtainium/components/generated_form_model.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/platform/android_device_info.dart';
 import 'package:obtainium/providers/source_provider.dart';
 
 class FDroidPageMetadata {
@@ -383,8 +383,7 @@ class FDroid extends AppSource {
   }
 
   /// This device's supported ABIs, in preference order.
-  Future<List<String>> getSupportedAbis() async =>
-      (await DeviceInfoPlugin().androidInfo).supportedAbis;
+  Future<List<String>> getSupportedAbis() => androidSupportedAbis();
 
   Future<FDroidPageMetadata?> _getPageMetadata(
     String url,

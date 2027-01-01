@@ -57,7 +57,7 @@ class DirectAPKLink extends AppSource {
     }
     final uri = Uri.tryParse(url);
     if (uri == null ||
-        !AppSource.isApkOrContainerFile(
+        !AppSource.isPackageFile(
           uri.path,
           includeArchives: true,
           includeTarballs: true,

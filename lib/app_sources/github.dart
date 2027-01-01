@@ -703,7 +703,7 @@ class GitHub extends AppSource {
           .toList();
       final apkAssetsWithUrls = allAssetsWithUrls.where((element) {
         final name = (element['final_url'] as MapEntry<String, String>).key;
-        return AppSource.isApkOrContainerFile(
+        return AppSource.isPackageFile(
           name,
           includeArchives: includeZips,
           includeTarballs: includeTarballs,

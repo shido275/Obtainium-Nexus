@@ -3,9 +3,77 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' show ClientException;
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 
 void main() {
+  group('selectReleaseAssetDownloadDirectory', () {
+    test('uses the shared Download folder on Android', () {
+      expect(
+        selectReleaseAssetDownloadDirectory(
+          os: NexusOs.android,
+          storageRootPath: '/storage/emulated/0',
+          downloadsPath: '/ignored',
+          documentsPath: '/ignored',
+          fallbackPath: '/data/user/0/app/files',
+        ),
+        '/storage/emulated/0/Download',
+      );
+    });
+
+    test(
+      'uses the Windows Downloads folder without an Android root prefix',
+      () {
+        expect(
+          selectReleaseAssetDownloadDirectory(
+            os: NexusOs.windows,
+            storageRootPath: '/C:/Users/me',
+            downloadsPath: r'C:\Users\me\Downloads',
+            documentsPath: r'C:\Users\me\Documents',
+            fallbackPath: r'C:\Users\me\AppData\Roaming\App',
+          ),
+          r'C:\Users\me\Downloads',
+        );
+      },
+    );
+
+    test('falls back to Documents when Downloads is unavailable', () {
+      expect(
+        selectReleaseAssetDownloadDirectory(
+          os: NexusOs.windows,
+          downloadsPath: null,
+          documentsPath: r'C:\Users\me\Documents',
+          fallbackPath: r'C:\Users\me\AppData\Roaming\App',
+        ),
+        r'C:\Users\me\Documents',
+      );
+    });
+
+    test('uses the app Documents folder on iOS', () {
+      expect(
+        selectReleaseAssetDownloadDirectory(
+          os: NexusOs.ios,
+          downloadsPath: '/ignored',
+          documentsPath:
+              '/var/mobile/Containers/Data/Application/App/Documents',
+          fallbackPath:
+              '/var/mobile/Containers/Data/Application/App/Library/Application Support',
+        ),
+        '/var/mobile/Containers/Data/Application/App/Documents',
+      );
+    });
+
+    test('uses the app storage folder when no user folder exists', () {
+      expect(
+        selectReleaseAssetDownloadDirectory(
+          os: NexusOs.linux,
+          fallbackPath: '/home/me/.local/share/app',
+        ),
+        '/home/me/.local/share/app',
+      );
+    });
+  });
+
   group('downloadFileWithRetry', () {
     late HttpServer server;
     late Directory destDir;

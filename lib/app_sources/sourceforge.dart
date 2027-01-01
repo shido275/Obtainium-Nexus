@@ -111,7 +111,7 @@ class SourceForge extends AppSource {
             .where((element) {
               final lower = element.toLowerCase();
               return lower.endsWith('/download') &&
-                  AppSource.isApkOrContainerFile(
+                  AppSource.isPackageFile(
                     lower.substring(0, lower.length - '/download'.length),
                   );
             })

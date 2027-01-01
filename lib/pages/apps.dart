@@ -11,6 +11,7 @@ import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/ui_widgets.dart';
 import 'package:obtainium/theme.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/community/community_links.dart';
 import 'package:obtainium/utils/locale_utils.dart';
 import 'package:obtainium/main.dart';
 import 'package:obtainium/pages/app.dart';
@@ -64,6 +65,7 @@ class AppsPageState extends State<AppsPage> {
   bool _selectionPruneScheduled = false;
 
   final TextEditingController searchController = TextEditingController();
+  final FocusNode searchFocusNode = FocusNode();
   final ScrollController scrollController = ScrollController();
   final GlobalKey<RefreshIndicatorState> refreshIndicatorKey =
       GlobalKey<RefreshIndicatorState>();
@@ -95,6 +97,7 @@ class AppsPageState extends State<AppsPage> {
   void dispose() {
     _searchDebounce?.cancel();
     scrollController.dispose();
+    searchFocusNode.dispose();
     searchController.dispose();
     super.dispose();
   }
@@ -813,7 +816,10 @@ class AppsPageState extends State<AppsPage> {
     final urls = buf.toString().trimRight();
     unawaited(
       SharePlus.instance.share(
-        ShareParams(text: urls, subject: 'Obtainium - ${tr('appsString')}'),
+        ShareParams(
+          text: urls,
+          subject: 'Obtainium Nexus - ${tr('appsString')}',
+        ),
       ),
     );
   }
@@ -821,15 +827,13 @@ class AppsPageState extends State<AppsPage> {
   void shareConfigLinks(Set<App> selectedApps) {
     final buf = StringBuffer();
     for (var a in selectedApps) {
-      buf.writeln(
-        'https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/${Uri.encodeComponent(jsonEncode({'id': a.id, 'url': a.url, 'author': a.author, 'name': a.name, 'preferredApkIndex': a.preferredApkIndex, 'additionalSettings': jsonEncode(a.additionalSettings), 'overrideSource': a.overrideSource}))}',
-      );
+      buf.writeln(buildCrowdsourcedConfigShareLink(a));
     }
     unawaited(
       SharePlus.instance.share(
         ShareParams(
           text: buf.toString(),
-          subject: 'Obtainium - ${tr('appsString')}',
+          subject: 'Obtainium Nexus - ${tr('appsString')}',
         ),
       ),
     );
@@ -1074,6 +1078,7 @@ class AppsPageState extends State<AppsPage> {
               )
             : SearchBar(
                 controller: searchController,
+                focusNode: searchFocusNode,
                 hintText: tr('search'),
                 padding: const WidgetStatePropertyAll(
                   AppPaddings.pageHorizontal,
@@ -1126,31 +1131,40 @@ class AppsPageState extends State<AppsPage> {
         child: onObtain == null
             ? const SizedBox(width: double.infinity)
             : Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: ConnectedCard(
                   color: cs.primaryContainer,
                   child: Padding(
-                    padding: AppPaddings.cardInner,
+                    padding: const EdgeInsets.all(AppSpacings.lg),
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.system_update_alt_rounded,
-                          color: cs.onPrimaryContainer,
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: cs.primary,
+                            borderRadius: BorderRadius.circular(AppRadii.small),
+                          ),
+                          child: Icon(
+                            Icons.system_update_alt_rounded,
+                            size: 20,
+                            color: cs.onPrimary,
+                          ),
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: AppSpacings.md),
                         Expanded(
                           child: Text(
                             selectedAppIds.isEmpty
                                 ? tr('installUpdateApps')
                                 : tr('installUpdateSelectedApps'),
-                            style: Theme.of(context).textTheme.titleMedium
+                            style: Theme.of(context).textTheme.titleSmall
                                 ?.copyWith(
                                   color: cs.onPrimaryContainer,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w700,
                                 ),
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: AppSpacings.sm),
                         FilledButton(
                           onPressed: onObtain,
                           child: Text(tr('update')),

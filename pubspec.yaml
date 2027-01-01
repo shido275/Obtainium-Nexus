@@ -1,5 +1,5 @@
 name: obtainium
-description: Get Android app updates straight from the source.
+description: Obtainium Nexus - a cross-platform fork of Obtainium for app updates from the source.
 publish_to: 'none'
 
 version: 1.7.6+2364
@@ -53,6 +53,7 @@ dependencies:
       url: https://github.com/AlexBacich/shared-storage
       ref: 6dbcdf2c2045e326f59c062f542724aedf73cb6e
   crypto: ^3.0.8
+  cryptography: ^2.9.0
   xml: ^7.1.0
   bcrypt: ^1.2.0
   app_links: ^7.2.2

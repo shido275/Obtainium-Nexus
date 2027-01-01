@@ -21,6 +21,7 @@ import 'package:easy_localization/easy_localization.dart';
 
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/models/app.dart';
+import 'package:obtainium/nexus/release/nexus_release_version.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/utils/version_normalization.dart';
 
@@ -317,6 +318,7 @@ bool versionDetectionPossible({
   required String? trackedVersion,
   required String latestVersion,
   required bool naiveStandardVersionDetection,
+  String? appId,
 }) {
   if (trackOnly ||
       releaseDateAsVersion ||
@@ -325,6 +327,18 @@ bool versionDetectionPossible({
     return false;
   }
   if (realInstalledVersion == null || trackedVersion == null) return false;
+  if (nexusSelfReleaseSameBase(
+        appId: appId,
+        installed: realInstalledVersion,
+        remote: latestVersion,
+      ) ||
+      nexusSelfReleaseSameBase(
+        appId: appId,
+        installed: trackedVersion,
+        remote: latestVersion,
+      )) {
+    return true;
+  }
   final bool rollingTag =
       isPreReleaseMajorMatch(latestVersion, realInstalledVersion) ||
       isPreReleaseMajorMatch(latestVersion, trackedVersion);
@@ -357,8 +371,29 @@ String? reconcileTrackedVersion({
   required String latestVersion,
   required bool versionDetectionIsStandard,
   required bool naiveStandardVersionDetection,
+  String? appId,
 }) {
   if (trackedVersion == null) return null;
+  if (isNexusSelfApp(appId)) {
+    final trackedRelease = parseNexusReleaseVersion(trackedVersion);
+    final realRelease = realInstalledVersion == null
+        ? null
+        : parseNexusReleaseVersion(realInstalledVersion);
+    if (realRelease != null && realRelease != trackedRelease) {
+      return realInstalledVersion;
+    }
+    final latestRelease = parseNexusReleaseVersion(latestVersion);
+    if (latestRelease != null &&
+        nexusComparableBaseVersion(trackedVersion) == latestRelease.base) {
+      if (trackedRelease != null) return null;
+      if (realInstalledVersion == null ||
+          realRelease != null ||
+          nexusComparableBaseVersion(realInstalledVersion) ==
+              latestRelease.base) {
+        return trackedVersion == latestVersion ? null : latestVersion;
+      }
+    }
+  }
   var current = trackedVersion;
   var changed = false;
 
@@ -380,6 +415,7 @@ String? reconcileTrackedVersion({
     collapseIfSameRelease(realInstalledVersion);
   }
   if (realInstalledVersion != null &&
+      !sameRelease(realInstalledVersion) &&
       current != realInstalledVersion &&
       versionDetectionIsStandard) {
     // App's reported version and real version don't match (and it uses
@@ -423,6 +459,13 @@ bool isAppUpdateable(App app, SettingsProvider settingsProvider) {
   if (app.skippedVersion != null && app.skippedVersion == latest) {
     return false;
   }
+  final selfUpdate = nexusSelfReleaseUpdateAvailable(
+    appId: app.id,
+    installed: installed,
+    remote: latest,
+  );
+  if (selfUpdate == false) return false;
+  if (selfUpdate == true) return true;
   // A pseudo-version (track-only, or no version detection) carries no real
   // ordering, so any difference is an update and "hide downgrades" can't apply.
   if (!settingsProvider.hideDowngrades || isVersionPseudo(app)) {

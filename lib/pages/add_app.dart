@@ -7,6 +7,10 @@ import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/category_editor.dart';
 import 'package:obtainium/app_sources/samsunggalaxystore.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/community/community_links.dart';
+import 'package:obtainium/nexus/ipa/altstore_registry.dart';
+import 'package:obtainium/nexus/ipa/ipa_ui.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/pages/app.dart';
 import 'package:obtainium/pages/import_export.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -347,12 +351,18 @@ class AddAppPageState extends State<AddAppPage> {
           if (apkUrl == null) {
             throw ObtainiumError(tr('cancelled'));
           }
-          app = app.copyWith(
-            preferredApkIndex: app.apkUrls
-                .map((e) => e.value)
-                .toList()
-                .indexOf(apkUrl.value),
-          );
+          final int urlIndex = app.apkUrls
+              .map((e) => e.value)
+              .toList()
+              .indexOf(apkUrl.value);
+          if (urlIndex >= 0) {
+            app = app.copyWith(
+              preferredApkIndex: urlIndex,
+              packageFormat:
+                  packageFormatForAsset(app.apkUrls[urlIndex]) ??
+                  app.packageFormat,
+            );
+          }
           if (!context.mounted) return;
           final downloadedArtifact = await appsProvider.downloadApp(
             app,
@@ -695,10 +705,29 @@ class AddAppPageState extends State<AddAppPage> {
   void openCrowdsourcedConfigs() {
     unawaited(
       launchUrlString(
-        'https://apps.obtainium.imranr.dev/',
+        crowdsourcedConfigsUrl,
         mode: LaunchMode.externalApplication,
       ),
     );
+  }
+
+  Future<void> openAltStoreSources() async {
+    final url = await showAltStoreSourceDialog(
+      context,
+      onAdd: (normalizedUrl) async {
+        AltStoreRegistry.instance.add(normalizedUrl);
+        final prefs = settingsProvider.prefs;
+        if (prefs != null) {
+          await prefs.setStringList(
+            altStoreSourcesPrefsKey,
+            AltStoreRegistry.instance.repoUrls,
+          );
+        }
+      },
+    );
+    if (url != null && mounted) {
+      showMessage(tr('ipaAltStoreSourceAdded'), context);
+    }
   }
 
   Widget _buildSourceSpecificForm(SettingsProvider settingsProvider) {
@@ -869,6 +898,13 @@ class AddAppPageState extends State<AddAppPage> {
           label: Text(tr('crowdsourcedConfigsShort')),
           onPressed: () {
             openCrowdsourcedConfigs();
+          },
+        ),
+        ActionChip(
+          avatar: const Icon(Icons.phone_iphone, size: 18),
+          label: Text(tr('ipaAltStoreInfoTitle')),
+          onPressed: () {
+            unawaited(openAltStoreSources());
           },
         ),
       ],

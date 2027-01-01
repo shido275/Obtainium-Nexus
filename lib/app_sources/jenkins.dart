@@ -73,9 +73,7 @@ class Jenkins extends AppSource {
                     );
             })
             .where(
-              (url) =>
-                  url.value.isNotEmpty &&
-                  AppSource.isApkOrContainerFile(url.key),
+              (url) => url.value.isNotEmpty && AppSource.isPackageFile(url.key),
             )
             .toList();
         return APKDetails(

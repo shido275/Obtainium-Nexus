@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obtainium/models/app.dart';
+import 'package:obtainium/nexus/release/nexus_release_version.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/services/version_service.dart';
 
@@ -11,6 +12,7 @@ String trackedAfter({
   required String latest,
   bool standard = true,
   bool naive = false,
+  String? appId,
 }) {
   return reconcileTrackedVersion(
         trackedVersion: tracked,
@@ -18,6 +20,7 @@ String trackedAfter({
         latestVersion: latest,
         versionDetectionIsStandard: standard,
         naiveStandardVersionDetection: naive,
+        appId: appId,
       ) ??
       tracked!;
 }
@@ -27,9 +30,10 @@ bool updateShown(
   String installed,
   String latest, {
   bool versionDetection = true,
+  String appId = 'com.example.app',
 }) {
   final app = App(
-    id: 'com.example.app',
+    id: appId,
     url: 'https://github.com/example/app',
     author: 'example',
     name: 'App',
@@ -121,6 +125,7 @@ void main() {
       String? tracked = '1.2.3',
       String latest = '1.2.4',
       bool naive = false,
+      String? appId,
     }) {
       return versionDetectionPossible(
         trackOnly: trackOnly,
@@ -131,6 +136,7 @@ void main() {
         trackedVersion: tracked,
         latestVersion: latest,
         naiveStandardVersionDetection: naive,
+        appId: appId,
       );
     }
 
@@ -627,6 +633,288 @@ void main() {
           '61.0',
         ),
         isFalse,
+      );
+    });
+  });
+
+  group('Obtainium Nexus self releases', () {
+    const selfId = obtainiumId;
+
+    test('parses Nexus release tags and their build numbers', () {
+      expect(parseNexusReleaseVersion('v1.7.6-nexus.4'), (
+        base: '1.7.6',
+        build: 4,
+      ));
+      expect(parseNexusReleaseVersion('1.7.6-nexus.12'), (
+        base: '1.7.6',
+        build: 12,
+      ));
+      expect(parseNexusReleaseVersion('V1.7.6-NEXUS.5'), (
+        base: '1.7.6',
+        build: 5,
+      ));
+      expect(parseNexusReleaseVersion('v1.7.6'), isNull);
+      expect(parseNexusReleaseVersion('1.7.6-nexus'), isNull);
+      expect(nexusReleaseBaseVersion('v1.7.6-nexus.4'), '1.7.6');
+    });
+
+    test('compares Nexus build numbers within the same base version', () {
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: selfId,
+          installed: 'v1.7.6-nexus.5',
+          remote: 'v1.7.6-nexus.6',
+        ),
+        isTrue,
+      );
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: selfId,
+          installed: '1.7.6-nexus.4',
+          remote: 'v1.7.6-nexus.12',
+        ),
+        isTrue,
+      );
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: selfId,
+          installed: '1.7.6-nexus.6',
+          remote: 'v1.7.6-nexus.6',
+        ),
+        isFalse,
+      );
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: selfId,
+          installed: 'v1.7.6-nexus.7',
+          remote: 'v1.7.6-nexus.6',
+        ),
+        isFalse,
+      );
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: selfId,
+          installed: '1.7.6',
+          remote: 'v1.7.6-nexus.4',
+        ),
+        isFalse,
+      );
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: selfId,
+          installed: '1.7.6',
+          remote: 'v1.7.6',
+        ),
+        isNull,
+      );
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: selfId,
+          installed: '1.7.6-nexus.4',
+          remote: 'v1.7.7-nexus.1',
+        ),
+        isNull,
+      );
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: '$selfId.fdroid',
+          installed: '1.7.6-nexus.4',
+          remote: 'v1.7.6-nexus.5',
+        ),
+        isTrue,
+      );
+      expect(
+        nexusSelfReleaseUpdateAvailable(
+          appId: 'com.example.app',
+          installed: '1.7.6-nexus.4',
+          remote: 'v1.7.6-nexus.5',
+        ),
+        isNull,
+      );
+    });
+
+    test('shows the update badge for a newer Nexus build', () {
+      expect(
+        updateShown('v1.7.6-nexus.5', 'v1.7.6-nexus.6', appId: selfId),
+        isTrue,
+      );
+      expect(
+        updateShown('1.7.6-nexus.5', 'v1.7.6-nexus.6', appId: selfId),
+        isTrue,
+      );
+      expect(
+        updateShown(
+          'v1.7.6-nexus.5',
+          'v1.7.6-nexus.6',
+          appId: selfId,
+          versionDetection: false,
+        ),
+        isTrue,
+      );
+      expect(
+        updateShown('v1.7.6-nexus.6', 'v1.7.6-nexus.6', appId: selfId),
+        isFalse,
+      );
+      expect(
+        updateShown('1.7.6-nexus.6', 'v1.7.6-nexus.6', appId: selfId),
+        isFalse,
+      );
+      expect(
+        updateShown('v1.7.6-nexus.7', 'v1.7.6-nexus.6', appId: selfId),
+        isFalse,
+      );
+      expect(updateShown('1.7.6', 'v1.7.6-nexus.6', appId: selfId), isFalse);
+    });
+
+    test('reconciles plain installs to the latest Nexus tag', () {
+      expect(
+        trackedAfter(
+          tracked: '1.7.6',
+          real: '1.7.6',
+          latest: 'v1.7.6-nexus.4',
+          appId: selfId,
+        ),
+        'v1.7.6-nexus.4',
+      );
+      expect(
+        trackedAfter(
+          tracked: '1.7.6',
+          real: '1.7.6-nexus.5',
+          latest: 'v1.7.6-nexus.5',
+          appId: selfId,
+        ),
+        '1.7.6-nexus.5',
+      );
+    });
+
+    test('keeps the installed Nexus build for later releases', () {
+      expect(
+        trackedAfter(
+          tracked: 'v1.7.6-nexus.4',
+          real: '1.7.6',
+          latest: 'v1.7.6-nexus.5',
+          appId: selfId,
+        ),
+        'v1.7.6-nexus.4',
+      );
+      expect(
+        trackedAfter(
+          tracked: 'v1.7.6-nexus.5',
+          real: '1.7.6',
+          latest: 'v1.7.6-nexus.6',
+          appId: selfId,
+        ),
+        'v1.7.6-nexus.5',
+      );
+      expect(
+        trackedAfter(
+          tracked: 'v1.7.6-nexus.5',
+          real: '1.7.6-nexus.5',
+          latest: 'v1.7.6-nexus.6',
+          appId: selfId,
+        ),
+        'v1.7.6-nexus.5',
+      );
+    });
+
+    test('adopts the installed Nexus version name', () {
+      expect(
+        trackedAfter(
+          tracked: 'v1.7.6-nexus.5',
+          real: '1.7.6-nexus.6',
+          latest: 'v1.7.6-nexus.6',
+          appId: selfId,
+        ),
+        '1.7.6-nexus.6',
+      );
+      expect(
+        trackedAfter(
+          tracked: 'v1.7.6-nexus.6',
+          real: '1.7.6-nexus.6',
+          latest: 'v1.7.6-nexus.6',
+          appId: selfId,
+        ),
+        'v1.7.6-nexus.6',
+      );
+      expect(
+        trackedAfter(
+          tracked: 'v1.7.6-nexus.6',
+          real: '1.7.6-nexus.5',
+          latest: 'v1.7.6-nexus.6',
+          appId: selfId,
+        ),
+        '1.7.6-nexus.5',
+      );
+    });
+
+    test('keeps a real version bump as an update', () {
+      expect(
+        trackedAfter(
+          tracked: 'v1.7.6-nexus.4',
+          real: '1.7.6',
+          latest: 'v1.7.7-nexus.5',
+          appId: selfId,
+        ),
+        'v1.7.6-nexus.4',
+      );
+      expect(
+        updateShown('v1.7.6-nexus.4', 'v1.7.7-nexus.5', appId: selfId),
+        isTrue,
+      );
+      expect(updateShown('1.7.6', 'v1.7.7-nexus.5', appId: selfId), isTrue);
+    });
+
+    test('leaves non-self apps on the normal version rules', () {
+      expect(
+        trackedAfter(tracked: '1.7.6', real: '1.7.6', latest: 'v1.7.6-nexus.4'),
+        '1.7.6',
+      );
+      expect(updateShown('1.7.6', 'v1.7.6-nexus.4'), isTrue);
+      expect(updateShown('v1.7.6-nexus.5', 'v1.7.6-nexus.6'), isTrue);
+    });
+
+    test('keeps version detection on for the self release format', () {
+      bool possible({
+        required String real,
+        required String tracked,
+        required String latest,
+      }) {
+        return versionDetectionPossible(
+          trackOnly: false,
+          releaseDateAsVersion: false,
+          isHtmlWithNoVersionDetection: false,
+          versionDetectionDisallowed: false,
+          realInstalledVersion: real,
+          trackedVersion: tracked,
+          latestVersion: latest,
+          naiveStandardVersionDetection: false,
+          appId: selfId,
+        );
+      }
+
+      expect(
+        possible(
+          real: '1.7.6',
+          tracked: 'v1.7.6-nexus.4',
+          latest: 'v1.7.6-nexus.4',
+        ),
+        isTrue,
+      );
+      expect(
+        possible(
+          real: '1.7.6',
+          tracked: 'v1.7.6-nexus.5',
+          latest: 'v1.7.6-nexus.6',
+        ),
+        isTrue,
+      );
+      expect(
+        possible(
+          real: '1.7.6-nexus.6',
+          tracked: '1.7.6-nexus.6',
+          latest: 'v1.7.6-nexus.7',
+        ),
+        isTrue,
       );
     });
   });

@@ -18,8 +18,7 @@ class GitLab extends AppSource {
   /// name "Android APK Install File". Extension-only checks miss those, so
   /// package links whose name or URL mentions APK as a token are accepted too.
   static bool isApkAsset(String name, String url, String? linkType) {
-    if (AppSource.isApkOrContainerFile(name) ||
-        AppSource.isApkOrContainerFile(url)) {
+    if (AppSource.isPackageFile(name) || AppSource.isPackageFile(url)) {
       return true;
     }
     if (linkType != 'package') return false;

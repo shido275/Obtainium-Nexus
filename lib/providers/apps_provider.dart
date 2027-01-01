@@ -14,13 +14,15 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:obtainium/nexus/platform/platform_services.dart';
 import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_fgbg/flutter_fgbg.dart';
 import 'package:obtainium/providers/source_provider.dart';
 import 'package:http/http.dart';
-import 'package:workmanager/workmanager.dart';
 
 import 'package:obtainium/providers/apps_provider_import_export.dart';
 import 'package:obtainium/providers/apps_provider_install.dart';
@@ -407,6 +409,8 @@ Future<File> downloadFile(
     // bundles are still detected and extracted downstream rather than forced
     // to .apk and handed to the APK parser.
     ext = urlPath.split('.').last.toLowerCase();
+  } else if (packageFormatForAssetName(urlPath) != null) {
+    ext = urlPath.split('.').last.toLowerCase();
   } else if (ext == 'attachment') {
     ext = 'apk';
   }
@@ -694,11 +698,13 @@ Future<int?> getDownloadSize(
 }
 
 Future<List<PackageInfo>> getAllInstalledInfo() async {
+  if (!NexusPlatform.usesAndroidPackageInventory) return [];
   return await packageManager.getInstalledPackages(flags: packageInfoFlags) ??
       [];
 }
 
 Future<PackageInfo?> getInstalledInfo(String? packageName) async {
+  if (!NexusPlatform.usesAndroidPackageInventory) return null;
   if (packageName != null) {
     try {
       return await packageManager.getPackageInfo(
@@ -721,16 +727,21 @@ String? realInstalledVersionOf(App app, PackageInfo? installedInfo) {
 }
 
 Future<Directory> getAppStorageDir() async {
-  try {
-    final extDir = await getExternalStorageDirectory();
-    if (extDir != null) {
-      if (!extDir.existsSync()) {
-        extDir.createSync(recursive: true);
+  if (NexusPlatform.isAndroid) {
+    try {
+      final extDir = await getExternalStorageDirectory();
+      if (extDir != null) {
+        if (!extDir.existsSync()) {
+          extDir.createSync(recursive: true);
+        }
+        return extDir;
       }
-      return extDir;
-    }
-  } catch (_) {}
-  return await getApplicationDocumentsDirectory();
+    } catch (_) {}
+    return await getApplicationDocumentsDirectory();
+  }
+  final dir = await getApplicationSupportDirectory();
+  if (!dir.existsSync()) dir.createSync(recursive: true);
+  return dir;
 }
 
 Directory? selectPrimaryExternalCache(
@@ -899,14 +910,16 @@ class AppsProvider with ChangeNotifier {
   AppsProvider({bool isBg = false, SettingsProvider? settingsProvider}) {
     _isBg = isBg;
     this.settingsProvider = settingsProvider ?? SettingsProvider();
-    // Subscribe to changes in the app foreground status
-    foregroundStream = FGBGEvents.instance.stream.asBroadcastStream();
-    foregroundSubscription = foregroundStream?.listen((event) async {
-      isForeground = event == FGBGType.foreground;
-      if (isForeground) {
-        await loadApps();
-      }
-    });
+    // Foreground tracking is only available on Android/iOS.
+    if (NexusPlatform.supportsAndroidBackgroundWork) {
+      foregroundStream = FGBGEvents.instance.stream.asBroadcastStream();
+      foregroundSubscription = foregroundStream?.listen((event) async {
+        isForeground = event == FGBGType.foreground;
+        if (isForeground) {
+          await loadApps();
+        }
+      });
+    }
     if (!_isBg) {
       _eventSubscription = _eventsController.stream.listen((_) {
         _needsBgReload = true;
@@ -1301,22 +1314,14 @@ _bgRunUpdateCheck(
       '(${toRetry.length} to retry).',
     );
     final retryName = 'retry_${taskId}_${Random().nextInt(10000)}';
-    await Workmanager().registerOneOffTask(
-      retryName,
-      retryName,
-      initialDelay: Duration(seconds: retryAfterXSeconds),
-      constraints: Constraints(
-        networkType:
-            appsProvider.settingsProvider.bgGuardOnWiFi == BgGuardMode.nothing
-            ? NetworkType.unmetered
-            : NetworkType.connected,
-        requiresCharging:
-            appsProvider.settingsProvider.bgGuardWhileCharging ==
-            BgGuardMode.nothing,
-        requiresBatteryNotLow: false,
-        requiresDeviceIdle: false,
-        requiresStorageNotLow: false,
-      ),
+    await PlatformServices.backgroundScheduler.scheduleOneOff(
+      uniqueName: retryName,
+      delay: Duration(seconds: retryAfterXSeconds),
+      unmetered:
+          appsProvider.settingsProvider.bgGuardOnWiFi == BgGuardMode.nothing,
+      requiresCharging:
+          appsProvider.settingsProvider.bgGuardWhileCharging ==
+          BgGuardMode.nothing,
       inputData: {
         'toCheck': toRetry
             .map((entry) => {'key': entry.key, 'value': entry.value})

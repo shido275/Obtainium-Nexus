@@ -6,13 +6,17 @@ on:
       beta:
         type: boolean
         description: Is beta?
+      tag:
+        type: string
+        description: Release tag (defaults to v<version>)
+        required: false
+        default: ''
 
 jobs:
-  build:
+  build-android:
     runs-on: ubuntu-latest
 
     steps:
-      
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -21,7 +25,7 @@ jobs:
           channel: stable
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
-          distribution: 'temurin' # See 'Supported distributions' for available options
+          distribution: 'temurin'
           java-version: '21'
 
       - name: Flutter Doctor
@@ -33,48 +37,516 @@ jobs:
         run: |
           git submodule update --init --recursive
 
+      - name: Configure Android signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -z "$ANDROID_KEY_ALIAS" ] && missing="$missing ANDROID_KEY_ALIAS"
+          [ -z "$ANDROID_KEY_PASSWORD" ] && missing="$missing ANDROID_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Android signing secrets are required for release builds; missing:$missing"
+            exit 1
+          fi
+          KEYSTORE_PATH="$GITHUB_WORKSPACE/android/nexus-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=$KEYSTORE_PATH
+          EOF
+          chmod 600 android/key.properties
+          echo "Android signing secrets found; APKs and AAB will be signed."
+
+      - name: Build APKs and AAB
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          flutter pub get
+          VERSION=$(grep -oP '^version: [^+]+' pubspec.yaml | tail -c +10)
+          RELEASE_TAG="${RELEASE_TAG:-v$VERSION}"
+          BUILD_NAME_ARGS=()
+          if [[ "$RELEASE_TAG" =~ ^v?([0-9]+(\.[0-9]+)+-nexus\.[0-9]+)$ ]]; then
+            BUILD_NAME_ARGS=(--build-name="${BASH_REMATCH[1]}")
+            echo "Using Android versionName ${BASH_REMATCH[1]}."
+          fi
+          # TODO: Remove once Flutter's libdartjni.so no longer embeds a non-reproducible build ID
+          sed -i -e 's/-Wl,/-Wl,--build-id=none,/' ${PUB_CACHE:-$HOME/.pub-cache}/hosted/*/jni-*/src/CMakeLists.txt
+          echo "Building signed APKs and AAB."
+          flutter build apk --flavor normal "${BUILD_NAME_ARGS[@]}" && flutter build apk --split-per-abi --flavor normal "${BUILD_NAME_ARGS[@]}"
+          for file in build/app/outputs/flutter-apk/app-*normal*.apk*; do mv "$file" "${file//-normal/}"; done
+          flutter build appbundle --flavor normal "${BUILD_NAME_ARGS[@]}"
+          AAB=$(find build/app/outputs/bundle -type f -name '*.aab' | head -n 1)
+          test -n "$AAB"
+          mkdir -p build/nexus-android
+          cp "$AAB" build/nexus-android/app-release.aab
+          flutter build apk --flavor fdroid -t lib/main_fdroid.dart "${BUILD_NAME_ARGS[@]}" && flutter build apk --split-per-abi --flavor fdroid -t lib/main_fdroid.dart "${BUILD_NAME_ARGS[@]}"
+          rm -f ./build/app/outputs/flutter-apk/*.sha1
+          ls -l ./build/app/outputs/flutter-apk/ ./build/nexus-android/
+
+      - name: Collect Android packages
+        run: |
+          mkdir -p build/nexus-android-packages
+          cp ./build/app/outputs/flutter-apk/* ./build/nexus-android-packages/
+          cp ./build/nexus-android/*.aab ./build/nexus-android-packages/
+          ls -l ./build/nexus-android-packages/
+
+      - name: Verify Android signing
+        run: |
+          set -euo pipefail
+          APK_COUNT="$(find build/nexus-android-packages -maxdepth 1 -name '*.apk' | wc -l)"
+          if [ "$APK_COUNT" -ne 8 ]; then
+            echo "::error::Expected 8 signed APKs, found $APK_COUNT."
+            exit 1
+          fi
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner was not found in $SDK/build-tools."
+            exit 1
+          fi
+          for apk in build/nexus-android-packages/*.apk; do
+            "$APKSIGNER" verify "$apk"
+            echo "Verified APK signature: $apk"
+          done
+          AAB="$(find build/nexus-android-packages -maxdepth 1 -name '*.aab' | head -n 1)"
+          if [ -z "$AAB" ] || ! VERIFY_OUTPUT="$(jarsigner -verify "$AAB" 2>&1)" || ! grep -q 'jar verified' <<< "$VERIFY_OUTPUT"; then
+            echo "::error::AAB signature verification failed: ${AAB:-missing AAB}"
+            echo "${VERIFY_OUTPUT:-}"
+            exit 1
+          fi
+          echo "Verified AAB signature: $AAB"
+
+      - name: Save Android packages as Action Artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android
+          path: |
+            build/nexus-android-packages/*
+
+      - name: Clean up Android signing files
+        if: always()
+        run: rm -f android/key.properties android/nexus-release.keystore
+
+  build-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev desktop-file-utils rpm libarchive-tools squashfs-tools zstd
+
+      - name: Build Linux packages
+        run: |
+          flutter pub get
+          flutter build linux --release
+          VERSION=$(grep -oP '^version: [^\+]+' pubspec.yaml | tail -c +10)
+          bash packaging/linux/package.sh "$VERSION" build/linux/x64/release/bundle dist
+
+      - name: Save Linux packages as Action Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/*.AppImage
+
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Locate Windows installer tools
+        shell: pwsh
+        run: |
+          $pf86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $toolDirs = @("$pf86\Inno Setup 6", "$pf86\WiX Toolset v3.14\bin")
+          if ($env:WIX) { $toolDirs += (Join-Path $env:WIX 'bin') }
+          $env:PATH = "$env:PATH;$($toolDirs -join ';')"
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Get-Command heat.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset -y --no-progress
+          }
+          foreach ($dir in $toolDirs) {
+            if (Test-Path $dir) { Add-Content -Path $env:GITHUB_PATH -Value $dir }
+          }
+          $env:PATH = "$env:PATH;$($toolDirs -join ';')"
+          $tools = Get-Command ISCC.exe, heat.exe, candle.exe, light.exe -ErrorAction SilentlyContinue
+          if (@($tools).Count -lt 4) { throw 'Inno Setup or WiX tools are missing' }
+          $tools | Select-Object Name, Source
+
+      - name: Configure Windows signing
+        id: windows_signing
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cert = $env:WINDOWS_CERTIFICATE_BASE64
+          $pass = $env:WINDOWS_CERTIFICATE_PASSWORD
+          if (-not $cert -and -not $pass) {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'signed=false'
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'signtool='
+            Write-Host 'No Windows signing secrets set; building unsigned EXE and MSI.'
+            exit 0
+          }
+          $missing = @()
+          if (-not $cert) { $missing += 'WINDOWS_CERTIFICATE_BASE64' }
+          if (-not $pass) { $missing += 'WINDOWS_CERTIFICATE_PASSWORD' }
+          if ($missing.Count -gt 0) {
+            Write-Host "::error::Windows signing secrets are incomplete; missing: $($missing -join ', ')"
+            exit 1
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'windows-signing.pfx'
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String(($cert -replace '\s', '')))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) {
+            Write-Host '::error::signtool.exe was not found under Windows Kits\10\bin.'
+            exit 1
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value 'signed=true'
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "signtool=$($signtool.FullName)"
+          Write-Host "Windows signing secrets found; signtool: $($signtool.FullName)"
+
+      - name: Build Windows packages
+        shell: pwsh
+        env:
+          WINDOWS_SIGNED: ${{ steps.windows_signing.outputs.signed }}
+          WINDOWS_SIGNTOOL: ${{ steps.windows_signing.outputs.signtool }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $log = Join-Path $env:RUNNER_TEMP 'win-build.log'
+          function Show-Failure([string]$Label, [int]$Code) {
+            $tail = ((Get-Content -Path $log -Tail 25 -ErrorAction SilentlyContinue | Where-Object { $_.Trim() }) -join ' | ')
+            if ($tail.Length -gt 3000) { $tail = $tail.Substring($tail.Length - 3000) }
+            Write-Host "::error::$Label failed with exit code ${Code}: $tail"
+            exit $Code
+          }
+          $signed = $env:WINDOWS_SIGNED -eq 'true'
+          $signtool = $env:WINDOWS_SIGNTOOL
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'windows-signing.pfx'
+          $timestampUrl = if ($env:WINDOWS_TIMESTAMP_URL) { $env:WINDOWS_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
+          function Sign-File([string]$File) {
+            & $signtool sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_CERTIFICATE_PASSWORD /tr $timestampUrl /td SHA256 $File 2>&1 | Tee-Object -FilePath $log -Append
+            if ($LASTEXITCODE -ne 0) { Show-Failure "signtool ($File)" $LASTEXITCODE }
+            $result = Get-AuthenticodeSignature -FilePath $File
+            if ($result.Status -ne 'Valid') {
+              Write-Host "::error::Signature verification failed for ${File}: $($result.Status) - $($result.StatusMessage)"
+              exit 1
+            }
+            Write-Host "Signed and verified: $File"
+          }
+          $pf86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $env:PATH = "$env:PATH;$pf86\Inno Setup 6;$pf86\WiX Toolset v3.14\bin"
+          if ($env:WIX) { $env:PATH = "$env:PATH;$(Join-Path $env:WIX 'bin')" }
+          flutter pub get 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'flutter pub get' $LASTEXITCODE }
+          flutter build windows --release 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'flutter build windows' $LASTEXITCODE }
+          $bundle = (Resolve-Path "build/windows/x64/runner/Release").Path
+          if ($signed) { Sign-File (Join-Path $bundle 'obtainium_nexus.exe') }
+          Compress-Archive -Path "$bundle\*" -DestinationPath obtainium-nexus-windows-x64.zip -Force
+
+          $line = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$' | Select-Object -First 1).Matches[0].Groups[1].Value.Trim()
+          $version = ($line -split '\+')[0]
+          $msiVersion = ($version -split '-')[0]
+          $outDir = (Get-Location).Path
+          $icon = (Resolve-Path "windows\runner\resources\app_icon.ico").Path
+
+          & ISCC.exe "/DAppVersion=$version" "/DBundleDir=$bundle" "/DOutDir=$outDir" "/DIconPath=$icon" "packaging\windows\obtainium-nexus.iss" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'Inno Setup' $LASTEXITCODE }
+          if ($signed) { Sign-File (Join-Path $outDir 'obtainium-nexus-windows-x64-setup.exe') }
+
+          $wixObj = Join-Path $outDir "build\wix"
+          New-Item -ItemType Directory -Force -Path $wixObj | Out-Null
+          & heat.exe dir $bundle -cg AppFiles -ag -scom -sreg -sfrag -srd -dr INSTALLFOLDER -var var.SourceDir -out "$wixObj\Files.wxs" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'heat.exe' $LASTEXITCODE }
+          & candle.exe -arch x64 -ext WixUIExtension "-dSourceDir=$bundle" "-dIconPath=$icon" "-dAppVersion=$msiVersion" -out "$wixObj\obtainium-nexus.wixobj" "packaging\windows\obtainium-nexus.wxs" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'candle.exe product' $LASTEXITCODE }
+          & candle.exe -arch x64 -ext WixUIExtension "-dSourceDir=$bundle" -out "$wixObj\Files.wixobj" "$wixObj\Files.wxs" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'candle.exe files' $LASTEXITCODE }
+          & light.exe -ext WixUIExtension -cultures:en-us -out "$outDir\obtainium-nexus-windows-x64.msi" "$wixObj\obtainium-nexus.wixobj" "$wixObj\Files.wixobj" 2>&1 | Tee-Object -FilePath $log -Append
+          if ($LASTEXITCODE -ne 0) { Show-Failure 'light.exe' $LASTEXITCODE }
+          if ($signed) { Sign-File (Join-Path $outDir 'obtainium-nexus-windows-x64.msi') }
+
+          Get-Item obtainium-nexus-windows-x64.zip, obtainium-nexus-windows-x64-setup.exe, obtainium-nexus-windows-x64.msi | Select-Object Name, Length
+
+      - name: Save Windows packages as Action Artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows
+          path: |
+            obtainium-nexus-windows-x64.zip
+            obtainium-nexus-windows-x64-setup.exe
+            obtainium-nexus-windows-x64.msi
+
+      - name: Clean up Windows signing files
+        if: always()
+        shell: pwsh
+        run: Remove-Item -Force (Join-Path $env:RUNNER_TEMP 'windows-signing.pfx') -ErrorAction SilentlyContinue
+
+  build-macos:
+    runs-on: macos-26-intel
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+
+      - name: Build macOS packages
+        run: |
+          flutter pub get
+          flutter build macos --release
+          ARCH=$(uname -m)
+          APP="build/macos/Build/Products/Release/Obtainium Nexus.app"
+          ditto -c -k --keepParent "$APP" "obtainium-nexus-macos-${ARCH}.zip"
+          DMG_STAGE="build/dmg"
+          rm -rf "$DMG_STAGE"
+          mkdir -p "$DMG_STAGE"
+          ditto "$APP" "$DMG_STAGE/Obtainium Nexus.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create -volname "Obtainium Nexus" -srcfolder "$DMG_STAGE" -ov -format UDZO "obtainium-nexus-macos-${ARCH}.dmg"
+          hdiutil verify "obtainium-nexus-macos-${ARCH}.dmg"
+          ls -lh obtainium-nexus-macos-${ARCH}.zip obtainium-nexus-macos-${ARCH}.dmg
+
+      - name: Save macOS packages as Action Artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos
+          path: |
+            obtainium-nexus-macos-*.zip
+            obtainium-nexus-macos-*.dmg
+
+  build-ios:
+    runs-on: macos-26-intel
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+
+      - name: Configure iOS signing
+        id: ios_signing
+        env:
+          IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_EXPORT_METHOD: ${{ secrets.IOS_EXPORT_METHOD }}
+        run: |
+          set -euo pipefail
+          count=0
+          [ -n "$IOS_CERTIFICATE_P12_BASE64" ] && count=$((count + 1))
+          [ -n "$IOS_CERTIFICATE_PASSWORD" ] && count=$((count + 1))
+          [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ] && count=$((count + 1))
+          if [ "$count" -eq 0 ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No iOS signing secrets set; building unsigned IPA."
+            exit 0
+          fi
+          missing=""
+          [ -z "$IOS_CERTIFICATE_P12_BASE64" ] && missing="$missing IOS_CERTIFICATE_P12_BASE64"
+          [ -z "$IOS_CERTIFICATE_PASSWORD" ] && missing="$missing IOS_CERTIFICATE_PASSWORD"
+          [ -z "$IOS_PROVISIONING_PROFILE_BASE64" ] && missing="$missing IOS_PROVISIONING_PROFILE_BASE64"
+          if [ -n "$missing" ]; then
+            echo "::error::iOS signing secrets are incomplete; missing:$missing"
+            exit 1
+          fi
+          P12_PATH="$RUNNER_TEMP/ios-signing.p12"
+          PROFILE_PATH="$RUNNER_TEMP/ios-signing.mobileprovision"
+          printf '%s' "$IOS_CERTIFICATE_P12_BASE64" | tr -d '[:space:]' | openssl base64 -d -A > "$P12_PATH"
+          printf '%s' "$IOS_PROVISIONING_PROFILE_BASE64" | tr -d '[:space:]' | openssl base64 -d -A > "$PROFILE_PATH"
+          PROFILE_PLIST="$RUNNER_TEMP/ios-profile.plist"
+          security cms -D -i "$PROFILE_PATH" > "$PROFILE_PLIST"
+          PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PROFILE_PLIST")"
+          PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$PROFILE_PLIST")"
+          TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$PROFILE_PLIST")"
+          APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$PROFILE_PLIST")"
+          BUNDLE_ID="${APP_ID#*.}"
+          if [ "$BUNDLE_ID" != "io.github.shido275.obtainiumnexus" ]; then
+            echo "::error::The iOS provisioning profile is for $BUNDLE_ID, not io.github.shido275.obtainiumnexus."
+            exit 1
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/ios-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$P12_PATH" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" "$HOME/Library/Keychains/login.keychain-db"
+          IDENTITY_LINE="$(security find-identity -p codesigning "$KEYCHAIN_PATH" | grep -m 1 '^ *[0-9]*)' || true)"
+          IDENTITY="$(printf '%s' "$IDENTITY_LINE" | sed -E 's/^ *[0-9]+\) [0-9A-Fa-f]+ "(.*)"/\1/')"
+          if [ -z "$IDENTITY" ] || [ "$IDENTITY" = "$IDENTITY_LINE" ]; then
+            echo "::error::No valid code-signing identity with a private key was found in the iOS certificate."
+            exit 1
+          fi
+          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          XCODE_PROFILE_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$PROFILE_DIR" "$XCODE_PROFILE_DIR"
+          cp "$PROFILE_PATH" "$PROFILE_DIR/$PROFILE_UUID.mobileprovision"
+          cp "$PROFILE_PATH" "$XCODE_PROFILE_DIR/$PROFILE_UUID.mobileprovision"
+          EXPORT_OPTIONS="$RUNNER_TEMP/ExportOptions.plist"
+          python3 - "$EXPORT_OPTIONS" "${IOS_EXPORT_METHOD:-ad-hoc}" "$TEAM_ID" "$BUNDLE_ID" "$PROFILE_UUID" <<'PY'
+          import plistlib, sys
+          path, method, team_id, bundle_id, profile_uuid = sys.argv[1:6]
+          with open(path, 'wb') as handle:
+              plistlib.dump({
+                  'method': method,
+                  'signingStyle': 'manual',
+                  'teamID': team_id,
+                  'provisioningProfiles': {bundle_id: profile_uuid},
+                  'uploadBitcode': False,
+                  'stripSwiftSymbols': True,
+              }, handle)
+          PY
+          {
+            echo "IOS_PROFILE_UUID=$PROFILE_UUID"
+            echo "IOS_PROFILE_DIR=$PROFILE_DIR"
+            echo "IOS_XCODE_PROFILE_DIR=$XCODE_PROFILE_DIR"
+            echo "IOS_EXPORT_OPTIONS=$EXPORT_OPTIONS"
+            echo "FLUTTER_XCODE_CODE_SIGN_STYLE=Manual"
+            echo "FLUTTER_XCODE_DEVELOPMENT_TEAM=$TEAM_ID"
+            echo "FLUTTER_XCODE_PROVISIONING_PROFILE_SPECIFIER=$PROFILE_NAME"
+            echo "FLUTTER_XCODE_CODE_SIGN_IDENTITY=$IDENTITY"
+          } >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "iOS signing secrets found; IPA will be signed (method ${IOS_EXPORT_METHOD:-ad-hoc}, team $TEAM_ID)."
+
+      - name: Build unsigned iOS package
+        if: steps.ios_signing.outputs.signed != 'true'
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry obtainium-nexus-ios-unsigned.ipa Payload
+
+      - name: Build signed iOS package
+        if: steps.ios_signing.outputs.signed == 'true'
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build ipa --release --export-options-plist="$IOS_EXPORT_OPTIONS"
+          IPA="$(find build/ios/ipa -maxdepth 1 -name '*.ipa' | head -n 1)"
+          if [ -z "$IPA" ]; then
+            echo "::error::flutter build ipa did not produce an IPA."
+            exit 1
+          fi
+          mv "$IPA" obtainium-nexus-ios.ipa
+          CHECK_DIR="$RUNNER_TEMP/ipa-check"
+          rm -rf "$CHECK_DIR"
+          mkdir -p "$CHECK_DIR"
+          unzip -q obtainium-nexus-ios.ipa -d "$CHECK_DIR"
+          if [ ! -f "$CHECK_DIR/Payload/Runner.app/embedded.mobileprovision" ]; then
+            echo "::error::Signed IPA has no embedded provisioning profile."
+            exit 1
+          fi
+          codesign --verify --deep --strict "$CHECK_DIR/Payload/Runner.app"
+          echo "Signed iOS package: obtainium-nexus-ios.ipa"
+          codesign -dv --verbose=2 "$CHECK_DIR/Payload/Runner.app" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority)=' || true
+
+      - name: Save iOS package as Action Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios
+          path: obtainium-nexus-ios*.ipa
+
+      - name: Clean up iOS signing files
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/ios-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/ios-signing.p12" "$RUNNER_TEMP/ios-signing.mobileprovision" "$RUNNER_TEMP/ios-profile.plist" "$RUNNER_TEMP/ExportOptions.plist"
+          rm -rf "$RUNNER_TEMP/ipa-check"
+          if [ -n "${IOS_PROFILE_UUID:-}" ]; then
+            rm -f "$IOS_PROFILE_DIR/$IOS_PROFILE_UUID.mobileprovision" "$IOS_XCODE_PROFILE_DIR/$IOS_PROFILE_UUID.mobileprovision"
+          fi
+
+  release:
+    needs: [build-android, build-linux, build-windows, build-macos, build-ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
       - name: Extract Version
-        id: extract_version      
+        id: extract_version
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           VERSION=$(grep -oP "^version: [^\+]+" pubspec.yaml | tail -c +10)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           if [ ${{ inputs.beta }} == true ]; then BETA=true; else BETA=false; fi
           echo "beta=$BETA" >> $GITHUB_OUTPUT
-          TAG="v$VERSION"
+          TAG="${RELEASE_TAG:-v$VERSION}"
           echo "tag=$TAG" >> $GITHUB_OUTPUT
 
-      - name: Build APKs
-        run: |
-          flutter pub get
-          # TODO: Remove once Flutter's libdartjni.so no longer embeds a non-reproducible build ID
-          sed -i -e 's/-Wl,/-Wl,--build-id=none,/' ${PUB_CACHE:-$HOME/.pub-cache}/hosted/*/jni-*/src/CMakeLists.txt
-          # No key.properties exists in CI, so build.gradle.kts already sets
-          # signingConfig = null and produces unsigned APKs (signing happens
-          # separately in the sign.sh script).
-          flutter build apk --flavor normal && flutter build apk --split-per-abi --flavor normal
-          for file in build/app/outputs/flutter-apk/app-*normal*.apk*; do mv "$file" "${file//-normal/}"; done
-          flutter build apk --flavor fdroid -t lib/main_fdroid.dart && flutter build apk --split-per-abi --flavor fdroid -t lib/main_fdroid.dart
-          rm -f ./build/app/outputs/flutter-apk/*.sha1
-          cp ./sign.sh ./build/app/outputs/flutter-apk/
-          ls -l ./build/app/outputs/flutter-apk/
-
-      - name: Save Unsigned APKs as Action Artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - name: Download Action Artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          path: build/app/outputs/flutter-apk/*
+          path: dist
+          merge-multiple: true
 
-      - name: Create Tag
-        uses: mathieudutour/github-tag-action@fcfbdceb3093f6d85a3b194740f8c6cec632f4e2 # v6.1
-        with:
-          github_token: ${{ secrets.GH_ACCESS_TOKEN }}
-          custom_tag: "${{ steps.extract_version.outputs.tag }}"
-          tag_prefix: ""
-      
       - name: Create Draft Release
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
-          token: ${{ secrets.GH_ACCESS_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           tag: "${{ steps.extract_version.outputs.tag }}"
+          commit: "${{ github.sha }}"
           prerelease: "${{ steps.extract_version.outputs.beta }}"
           draft: "true"
           generateReleaseNotes: true
+          artifacts: |
+            dist/*.apk
+            dist/*.aab
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+            dist/*.AppImage
+            dist/*.zip
+            dist/*.msi
+            dist/*.exe
+            dist/*.dmg
+            dist/*.ipa

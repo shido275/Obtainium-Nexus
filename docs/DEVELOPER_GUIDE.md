@@ -9,6 +9,15 @@ in the background.
 This guide explains the architecture, the major subsystems, and the conventions you
 should follow when working in this codebase.
 
+> **Obtainium Nexus fork:** platform contracts and desktop/iOS adapters live under
+> `lib/nexus/platform/` and `lib/nexus/install/`. `main(List<String> args)` accepts
+> `--bg-check` on desktop for headless background checks and forwards `obtainiumnexus://`
+> / `obtainium://` links through the single-instance guard. Keep new cross-platform
+> logic in `lib/nexus/` and keep Android-only plugin calls behind the guards described
+> in `docs/NEXUS_DEV.md`. Rebrand/identity, upstream sync steps, dependency support and
+> P0/P1 status are also in `docs/NEXUS_DEV.md`. Automated desktop build checks live in
+> `.github/workflows/desktop-checks.yml`; real-OS smoke steps are in `docs/NEXUS_P1_SMOKE.md`.
+
 ---
 
 ## 1. Tech stack & entry points
@@ -209,6 +218,13 @@ the same URL can appear under multiple profiles without losing its settings.
   **single source of truth** for "is this file an installable container?". Recognizes
   `.apk/.xapk/.apkm/.apks` (+ optional `.zip` and tarballs). Use it instead of
   hand-rolling `.endsWith('.apk')`, which historically missed split-APK formats.
+- **`AppSource.isPackageFile(name, {includeArchives, includeTarballs, os})`** — host-aware
+  package check for sources, direct links and HTML link filtering. Android keeps the
+  APK/container check; iOS adds `.ipa`; Windows, macOS and Linux add their matching native
+  packages. The shared helpers live in `lib/nexus/packages/host_package_support.dart`
+  (`packageFormatForAssetName`, `selectHostPackageAssets`, `defaultPreferredPackageIndex`).
+  Mixed lists narrow to host-native packages with an APK fallback, and an explicit
+  `apkFilterRegEx` still wins.
 - `sourceRequest(...)` — the base HTTP method. It merges source config + per-app
   settings, applies header/prefetch modifiers, and follows redirects with a cap.
   **Use this**, not a raw `http.get`. It uses the shared client from `HttpService`;
@@ -543,15 +559,16 @@ APKMirror is track-only and keeps regular-page traffic to a minimum:
   falls back to host-less sources via `sourceSpecificStandardizeURL` — **`HTML()` is
   always last** as the catch-all. Match errors are logged, never swallowed silently.
 - `getApp(...)`: orchestrates `getLatestAPKDetails` → version extraction → APK filtering
-  → arch filtering → builds the final `App`. This is where `versionSource`/`VersionPlan`,
-  `versionExtractionRegEx`, `apkFilterRegEx`, `autoApkFilterByArch`, app-id inference, and
-  `overrideSource` are all applied.
+  → host package narrowing → arch filtering → builds the final `App`. This is where
+  `versionSource`/`VersionPlan`, `versionExtractionRegEx`, `apkFilterRegEx`,
+  `autoApkFilterByArch`, app-id inference, `overrideSource`, the host package default index
+  and `App.packageFormat` are all applied.
 - `buildPlaceholderApp(...)`: builds a not-yet-checked entry (URL as name, source as
   author, temp ID, `placeholder` APK URLs). Used by the add flow when the setting
   `allowAddingAppsWithoutCheck` is on and the check fails unexpectedly; the next
   successful check fills it in and the real package ID is adopted on first install.
   Until then (this also covers apps imported without APK URLs, e.g. from an
-  `obtainium://app/` link), checks apply the minimum update age as the add flow does:
+  `obtainiumnexus://app/` link), checks apply the minimum update age as the add flow does:
   a release that is too young fails with `MinUpdateAgeError` instead of being
   suppressed, since there is no earlier release to keep.
 
@@ -583,23 +600,26 @@ URI host as the **action** and dispatches accordingly:
 | `open` | `uri.queryParameters['id']` (package name) | Waits for apps to load, then opens that app's page, or shows "App not found" |
 
 Inbound links arrive via `AppLinks` (Android App Links / intent filters) — the
-`obtainium://` scheme is registered in `AndroidManifest.xml`. Both `getInitialLink()`
+`obtainiumnexus://` scheme is registered in `AndroidManifest.xml`. The legacy
+`obtainium://` scheme stays registered so shared config links from the upstream
+redirector still open Nexus (Android shows a chooser if upstream Obtainium is
+also installed). Both `getInitialLink()`
 (cold start) and `uriLinkStream` (warm start) feed into `interpretLink`, with a
 dedup guard so the initial link isn't processed twice.
 
 Flutter's built-in route-based deeplinking is disabled
 (`flutter_deeplinking_enabled=false` in `AndroidManifest.xml`). The engine
-default is enabled, which pushed every `obtainium://` intent to the Navigator
+default is enabled, which pushed every deep-link intent to the Navigator
 as a route with no matching handler and logged an `onUnknownRoute` error
 alongside this dispatcher.
 
 The **share sheet** (`ACTION_SEND` intent) added in the `MainActivity.kt` native layer
-rewrites shared URLs as `obtainium://add/<url>` before they reach `interpretLink`, so
+rewrites shared URLs as `obtainiumnexus://add/<url>` before they reach `interpretLink`, so
 the same Dart-side dispatch handles both manual deeplinks and share-target intents.
 
 Likewise, **Settings > App info > App details** sends `ACTION_SHOW_APP_INFO` (with
 `EXTRA_PACKAGE_NAME`) to the app's installer. `MainActivity.kt` rewrites it as
-`obtainium://open?id=<package>`, so apps installed by Obtainium get a working
+`obtainiumnexus://open?id=<package>`, so apps installed by Obtainium Nexus get a working
 App details button that opens their page.
 
 ### Reusable components (`lib/components/`)
@@ -766,6 +786,10 @@ while it equals `latestVersion`).
 
 `AppsProviderInstall` extension handles the full pipeline:
 - `downloadApp(...)` → file or `DownloadedDir` (xAPK/zip/tarball get extracted).
+  Standalone host/iPhone packages (`.ipa`, `.exe`, `.msi`, `.msix`, `.dmg`, `.pkg`, `.deb`,
+  `.rpm`, `.AppImage`, `.flatpak`) keep their extension and return a single `DownloadedApk`
+  so they skip archive extraction and go straight to the desktop or IPA hand-off; desktop
+  native downloads are kept after handoff.
 - Tarballs are extracted from supported compression formats (gzip, bzip2, xz) into
   split APK directories.
 - `installApk` / `installApkDir` select the installer strategy (`StockInstaller`,
@@ -926,6 +950,19 @@ dart format --set-exit-if-changed .
 flutter run            # default flavour
 flutter build apk --flavor normal   # or use ./build.sh
 ```
+
+Desktop and iOS shells live in `windows/`, `macos/`, `linux/` and `ios/` and share
+`lib/main.dart`. Shell builds (feature port is P1 in `PLAN.md`):
+
+```bash
+flutter build windows --release
+flutter build macos --release
+flutter build linux --release
+flutter build ios --release --no-codesign
+```
+
+`.github/workflows/release.yml` builds all five platforms on manual dispatch; see
+`docs/NEXUS_DEV.md` for the job list and artifact names.
 
 - **Flavours:** `normal` (default, `lib/main.dart`) and `fdroid` (`lib/main_fdroid.dart`,
   reproducible-build friendly).

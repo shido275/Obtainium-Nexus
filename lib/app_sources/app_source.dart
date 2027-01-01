@@ -9,6 +9,8 @@ import 'package:obtainium/components/generated_form_model.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/models/app.dart';
 import 'package:obtainium/models/version_plan.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/services/apk_filter_service.dart';
 import 'package:obtainium/services/host_request_gate.dart';
@@ -218,6 +220,25 @@ abstract class AppSource {
     includeArchives: includeArchives,
     includeTarballs: includeTarballs,
   );
+
+  static bool isPackageFile(
+    String name, {
+    bool includeArchives = false,
+    bool includeTarballs = false,
+    NexusOs? os,
+  }) {
+    if (isApkOrContainerFile(
+      name,
+      includeArchives: includeArchives,
+      includeTarballs: includeTarballs,
+    )) {
+      return true;
+    }
+    final hostOs = os ?? NexusPlatform.os;
+    if (hostOs == NexusOs.android) return false;
+    if (hostOs == NexusOs.ios) return isIpaAssetName(name);
+    return isDesktopPackageAssetForOs(name, hostOs);
+  }
 
   /// A convenience for the common standardize-by-regex pattern: build a regex
   /// from the source's [hosts] plus the given subdomain prefix and path, match

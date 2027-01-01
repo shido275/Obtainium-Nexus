@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:android_package_installer/android_package_installer.dart';
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/installers/installer.dart';
+import 'package:obtainium/nexus/platform/android_device_info.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/providers/source_provider.dart';
@@ -29,7 +29,8 @@ class StockInstaller extends Installer {
       );
       return false;
     }
-    final osInfo = await DeviceInfoPlugin().androidInfo;
+    final osInfo = await androidDeviceInfo();
+    if (osInfo == null) return false;
     String? installerPackageName;
     try {
       installerPackageName = osInfo.version.sdkInt >= 30

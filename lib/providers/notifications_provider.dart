@@ -8,7 +8,9 @@ import 'dart:ui';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/main.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/utils/format_utils.dart' show formatDownloadSize;
 import 'package:obtainium/utils/nav_helper.dart';
 import 'package:obtainium/providers/settings_provider.dart';
@@ -342,24 +344,62 @@ class NotificationsProvider {
     Importance.unspecified: Priority.defaultPriority,
   };
 
+  InitializationSettings _platformSettings() {
+    if (NexusPlatform.isAndroid) {
+      return const InitializationSettings(
+        android: AndroidInitializationSettings('ic_notification'),
+      );
+    }
+    if (NexusPlatform.isIOS) {
+      return const InitializationSettings(iOS: DarwinInitializationSettings());
+    }
+    if (NexusPlatform.isMacOS) {
+      return const InitializationSettings(
+        macOS: DarwinInitializationSettings(),
+      );
+    }
+    if (NexusPlatform.isWindows) {
+      return const InitializationSettings(
+        windows: WindowsInitializationSettings(
+          appName: 'Obtainium Nexus',
+          appUserModelId: 'io.github.shido275.obtainiumnexus',
+          guid: '{7f3c2b1a-9e4d-4c8b-a6f1-2d5e8c0b7a93}',
+        ),
+      );
+    }
+    return const InitializationSettings(
+      linux: LinuxInitializationSettings(defaultActionName: 'Open'),
+    );
+  }
+
   Future<void> initialize() async {
     if (isInitialized) return;
-    isInitialized =
-        await notifications.initialize(
-          settings: const InitializationSettings(
-            android: AndroidInitializationSettings('ic_notification'),
-          ),
-          onDidReceiveNotificationResponse: (NotificationResponse response) {
-            final cancelAppId = _cancelActionAppId(response.actionId);
-            if (cancelAppId != null) {
-              onDownloadCancelRequested?.call(cancelAppId);
-              return;
-            }
-            _showNotificationPayload(response.payload);
-          },
-          onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
-        ) ??
-        false;
+    try {
+      isInitialized =
+          await notifications.initialize(
+            settings: _platformSettings(),
+            onDidReceiveNotificationResponse: (NotificationResponse response) {
+              final cancelAppId = _cancelActionAppId(response.actionId);
+              if (cancelAppId != null) {
+                onDownloadCancelRequested?.call(cancelAppId);
+                return;
+              }
+              _showNotificationPayload(response.payload);
+            },
+            onDidReceiveBackgroundNotificationResponse:
+                NexusPlatform.supportsAndroidBackgroundWork
+                ? notificationTapBackground
+                : null,
+          ) ??
+          false;
+    } catch (e, stack) {
+      isInitialized = false;
+      AppLogger.error(
+        e,
+        stackTrace: stack,
+        message: 'Notifications unavailable on this platform',
+      );
+    }
   }
 
   /// Called from the main isolate so that download-cancel requests forwarded by
@@ -391,13 +431,18 @@ class NotificationsProvider {
   }
 
   Future<void> checkLaunchByNotif() async {
-    final NotificationAppLaunchDetails? launchDetails = await notifications
-        .getNotificationAppLaunchDetails();
-    if (launchDetails?.didNotificationLaunchApp ?? false) {
-      _showNotificationPayload(
-        launchDetails!.notificationResponse?.payload,
-        doublePop: true,
-      );
+    if (!isInitialized) return;
+    try {
+      final NotificationAppLaunchDetails? launchDetails = await notifications
+          .getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp ?? false) {
+        _showNotificationPayload(
+          launchDetails!.notificationResponse?.payload,
+          doublePop: true,
+        );
+      }
+    } catch (e) {
+      AppLogger.warn('Could not read notification launch details: $e');
     }
   }
 
@@ -441,7 +486,12 @@ class NotificationsProvider {
     if (!isInitialized) {
       await initialize();
     }
-    await notifications.cancel(id: id);
+    if (!isInitialized) return;
+    try {
+      await notifications.cancel(id: id);
+    } catch (e) {
+      AppLogger.warn('Failed to cancel notification $id: $e');
+    }
   }
 
   Future<void> notifyRaw(
@@ -465,30 +515,45 @@ class NotificationsProvider {
     if (!isInitialized) {
       await initialize();
     }
-    await notifications.show(
-      id: id,
-      title: title,
-      body: message,
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails(
-          channelCode,
-          channelName,
-          channelDescription: channelDescription,
-          importance: importance,
-          priority:
-              importanceToPriority[importance] ?? Priority.defaultPriority,
-          groupKey: '$obtainiumId.$channelCode',
-          progress: progPercent ?? 0,
-          maxProgress: 100,
-          showProgress: progPercent != null,
-          onlyAlertOnce: onlyAlertOnce,
-          indeterminate: progPercent != null && progPercent < 0,
-          actions: androidActions,
-          styleInformation: style,
+    if (!isInitialized) return;
+    try {
+      await notifications.show(
+        id: id,
+        title: title,
+        body: message,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            channelCode,
+            channelName,
+            channelDescription: channelDescription,
+            importance: importance,
+            priority:
+                importanceToPriority[importance] ?? Priority.defaultPriority,
+            groupKey: '$obtainiumId.$channelCode',
+            progress: progPercent ?? 0,
+            maxProgress: 100,
+            showProgress: progPercent != null,
+            onlyAlertOnce: onlyAlertOnce,
+            indeterminate: progPercent != null && progPercent < 0,
+            actions: androidActions,
+            styleInformation: style,
+          ),
+          iOS: const DarwinNotificationDetails(),
+          macOS: const DarwinNotificationDetails(),
+          linux: NexusPlatform.isLinux
+              ? const LinuxNotificationDetails()
+              : null,
+          windows: NexusPlatform.isWindows
+              ? const WindowsNotificationDetails(
+                  progressBars: <WindowsProgressBar>[],
+                )
+              : null,
         ),
-      ),
-      payload: payload,
-    );
+        payload: payload,
+      );
+    } catch (e) {
+      AppLogger.warn('Failed to show notification $id: $e');
+    }
   }
 
   Future<void> notify(

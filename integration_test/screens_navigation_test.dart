@@ -153,7 +153,7 @@ void main() {
     await pumpUntil(tester, find.text('Import/export'));
     await tester.tap(find.text('Import/export'));
     await pumpUntil(tester, find.text('Pick export directory'));
-    expect(find.text('Obtainium import'), findsOneWidget);
+    expect(find.text('Obtainium Nexus import'), findsOneWidget);
     await pressBack(tester);
 
     // Settings -> App logs.

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -7,6 +8,10 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/models/app.dart';
 import 'package:obtainium/core/logging/app_logger.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:obtainium/nexus/platform/platform_services.dart';
+import 'package:obtainium/nexus/sources/custom_source_registry.dart';
+import 'package:obtainium/nexus/sources/custom_source_store.dart';
 
 import 'package:obtainium/providers/app_json_migration.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -93,7 +98,15 @@ extension AppsProviderImportExport on AppsProvider {
       apps: appList,
       settings: settingsMap,
     );
-    return schema.toJson();
+    final exportJson = schema.toJson();
+    final customSourceRegistry = CustomSourceRegistry.instance;
+    if (customSourceRegistry.includeInExports &&
+        customSourceRegistry.sources.isNotEmpty) {
+      exportJson['customSources'] = customSourceRegistry.sources
+          .map((source) => source.definition.toJson())
+          .toList();
+    }
+    return exportJson;
   }
 
   /// Returns the app IDs contained in an import payload without applying it.
@@ -144,7 +157,12 @@ extension AppsProviderImportExport on AppsProvider {
         }
         return null;
       }
-      if (useDownloadsDir) {
+      if (!NexusPlatform.isAndroid) {
+        await PlatformServices.fileAccess.deleteFiles(
+          exportDir.toFilePath(),
+          matchesAutoExportName,
+        );
+      } else if (useDownloadsDir) {
         for (final f
             in (await DocumentTreeBridge.instance.downloadsExports()).where(
               (f) => matchesAutoExportName(f.name),
@@ -182,7 +200,15 @@ extension AppsProviderImportExport on AppsProvider {
       final displayName = (isAuto && hasCustomName)
           ? '$customName.json'
           : '${tr('obtainiumExportHyphenatedLowercase')}-${DateTime.now().toIso8601String().replaceAll(':', '-')}${isAuto ? '-auto' : ''}.json';
-      if (exportDir.toString() == kDownloadsExportDir) {
+      if (!NexusPlatform.isAndroid) {
+        final directory = exportDir.toFilePath();
+        await PlatformServices.fileAccess.writeFile(
+          directory,
+          displayName,
+          utf8.encode(encoder.convert(finalExport)),
+        );
+        returnPath = '$directory${Platform.pathSeparator}$displayName';
+      } else if (exportDir.toString() == kDownloadsExportDir) {
         final path = await DocumentTreeBridge.instance.exportToDownloads(
           name: displayName,
           mimeType: 'application/json',
@@ -248,7 +274,9 @@ extension AppsProviderImportExport on AppsProvider {
       final installedInfo = await getInstalledInfo(a.id);
       importedApps[i] = prepareImportedApp(
         a,
-        realInstalledVersionOf(a, installedInfo),
+        NexusPlatform.usesAndroidPackageInventory
+            ? realInstalledVersionOf(a, installedInfo)
+            : a.installedVersion,
       );
     }
     await saveApps(importedApps, onlyIfExists: false);
@@ -261,6 +289,19 @@ extension AppsProviderImportExport on AppsProvider {
     } else if (decodedJSON is! List && decodedJSON['settings'] != null) {
       hasSettings = true;
       _applyImportedSettings(decodedJSON['settings'] as Map<String, Object?>);
+    }
+    if (decodedJSON is Map && decodedJSON['customSources'] != null) {
+      final store = CustomSourceStore(directory: await getAppStorageDir());
+      await store.importExportField(decodedJSON['customSources']);
+      final sources = await store.list();
+      CustomSourceRegistry.instance.replaceAll(
+        sources
+            .where((source) => source.enabled)
+            .map((source) => source.definition),
+      );
+      CustomSourceRegistry.instance.setIncludeInExports(
+        store.syncCustomSources,
+      );
     }
     return MapEntry<List<App>, bool>(importedApps, hasSettings);
   }
@@ -310,9 +351,9 @@ class ExportSchema {
     final schemaVersion = json['schemaVersion'] as int? ?? 1;
     if (schemaVersion > currentExportSchemaVersion) {
       throw FormatException(
-        'Export was created by a newer version of Obtainium '
+        'Export was created by a newer version of Obtainium Nexus '
         '(schema v$schemaVersion, current is v$currentExportSchemaVersion). '
-        'Please update Obtainium to import this file.',
+        'Please update Obtainium Nexus to import this file.',
       );
     }
     return ExportSchema(

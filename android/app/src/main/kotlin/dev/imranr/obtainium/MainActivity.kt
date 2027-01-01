@@ -47,7 +47,8 @@ class MainActivity : FlutterActivity() {
         const val DOCUMENT_TREE_REQUEST_CODE = 5209
 
         /** Sub-folder of Downloads used for exports on picker-less devices. */
-        const val EXPORT_FOLDER = "Obtainium"
+        const val EXPORT_FOLDER = "Obtainium Nexus"
+        const val LEGACY_EXPORT_FOLDER = "Obtainium"
 
         /** Hard ceiling for a tracked external install (5 minutes). */
         const val INSTALL_TIMEOUT_MS = 300_000L
@@ -503,7 +504,7 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Writes [bytes] to `Downloads/Obtainium/` through MediaStore, for devices
+     * Writes [bytes] to `Downloads/Obtainium Nexus/` through MediaStore, for devices
      * (typically TVs) without a document-tree picker. Returns the display path,
      * or null below Android 10 where the collection API is unavailable.
      */
@@ -534,7 +535,7 @@ class MainActivity : FlutterActivity() {
         return "${Environment.DIRECTORY_DOWNLOADS}/$EXPORT_FOLDER/$name"
     }
 
-    /** Lists exports previously written to `Downloads/Obtainium/`. */
+    /** Lists exports in `Downloads/Obtainium Nexus/` and legacy `Downloads/Obtainium/`. */
     private fun listDownloadsExports(): List<Map<String, Any>> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -543,8 +544,12 @@ class MainActivity : FlutterActivity() {
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.DATE_MODIFIED,
         )
-        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-        val args = arrayOf("${Environment.DIRECTORY_DOWNLOADS}/$EXPORT_FOLDER%")
+        val selection =
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf(
+            "${Environment.DIRECTORY_DOWNLOADS}/$EXPORT_FOLDER%",
+            "${Environment.DIRECTORY_DOWNLOADS}/$LEGACY_EXPORT_FOLDER%",
+        )
         val exports = ArrayList<Map<String, Any>>()
         contentResolver.query(
             collection,
@@ -604,13 +609,13 @@ class MainActivity : FlutterActivity() {
 
     private fun transformShareIntent(intent: Intent): Intent {
         // Settings > App info > App details sends SHOW_APP_INFO to the app's
-        // installer; redirect it to the obtainium://open deep link.
+        // installer; redirect it to the obtainiumnexus://open deep link.
         if (intent.action == Intent.ACTION_SHOW_APP_INFO) {
             val packageName = intent.getStringExtra(Intent.EXTRA_PACKAGE_NAME)
             if (!packageName.isNullOrEmpty()) {
                 intent.apply {
                     action = Intent.ACTION_VIEW
-                    data = Uri.parse("obtainium://open?id=${Uri.encode(packageName)}")
+                    data = Uri.parse("obtainiumnexus://open?id=${Uri.encode(packageName)}")
                 }
             }
             return intent
@@ -622,7 +627,7 @@ class MainActivity : FlutterActivity() {
                 val url = match.value.trimEnd('.', ',', ';', '!', '?', ')') // Trim potential trailing punctuation
                 intent.apply { // "Redirect" the intent
                     action = Intent.ACTION_VIEW
-                    data = Uri.parse("obtainium://add/${Uri.encode(url)}")
+                    data = Uri.parse("obtainiumnexus://add/${Uri.encode(url)}")
                 }
             } else {
                 Toast.makeText(this, "No URL found in shared text", Toast.LENGTH_SHORT).show()

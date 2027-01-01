@@ -104,7 +104,7 @@ class SourceHut extends AppSource {
               parse(res2.body)
                   .querySelectorAll('a')
                   .map((e) => e.attributes['href'] ?? '')
-                  .where((e) => AppSource.isApkOrContainerFile(e))
+                  .where((e) => AppSource.isPackageFile(e))
                   .map((e) => ensureAbsoluteUrl(e, standardUri))
                   .toList(),
             );

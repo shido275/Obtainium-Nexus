@@ -1,6 +1,7 @@
 // APK file detection, filtering, and architecture selection.
 
-import 'package:device_info_plus/device_info_plus.dart';
+import 'package:obtainium/nexus/packages/host_package_support.dart';
+import 'package:obtainium/nexus/platform/android_device_info.dart';
 
 // ========================================================================
 // ApkFilterService — APK file detection, filtering, and arch-splitting.
@@ -53,7 +54,10 @@ class ApkFilterService {
   List<MapEntry<String, String>> getApkUrlsFromUrls(List<String> urls) =>
       urls.map((e) {
         final segments = e.split('/').where((el) => el.trim().isNotEmpty);
-        final apkSegs = segments.where((s) => isApkOrContainerFile(s));
+        final apkSegs = segments.where(
+          (s) =>
+              isApkOrContainerFile(s) || packageFormatForAssetName(s) != null,
+        );
         return MapEntry(apkSegs.isNotEmpty ? apkSegs.last : segments.last, e);
       }).toList();
 
@@ -163,7 +167,7 @@ String joinMultiApkUrl(Iterable<String> urls) =>
 Future<List<MapEntry<String, String>>> filterApksByArch(
   List<MapEntry<String, String>> apkUrls,
 ) async {
-  final abis = (await DeviceInfoPlugin().androidInfo).supportedAbis;
+  final abis = await androidSupportedAbis();
   return ApkFilterService().filterApksByArch(apkUrls, abis);
 }
 
@@ -171,7 +175,7 @@ Future<int> resolvePreferredApkIndexForArchFilter(
   List<MapEntry<String, String>> apkUrls,
   int preferredIndex,
 ) async {
-  final abis = (await DeviceInfoPlugin().androidInfo).supportedAbis;
+  final abis = await androidSupportedAbis();
   return ApkFilterService().preferredApkIndexForArchFilter(
     apkUrls,
     preferredIndex,

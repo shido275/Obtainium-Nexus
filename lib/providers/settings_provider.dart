@@ -2,8 +2,10 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -15,17 +17,19 @@ import 'package:obtainium/core/logging/app_logger.dart';
 import 'package:obtainium/providers/document_tree_bridge.dart';
 import 'package:obtainium/providers/source_provider.dart';
 import 'package:obtainium/services/dcl_support.dart';
+import 'package:obtainium/nexus/platform/nexus_platform.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_storage/shared_storage.dart' as saf;
 
 const String obtainiumTempId = 'imranr98_obtainium_github.com';
-const String obtainiumId = 'dev.imranr.obtainium';
-const String obtainiumUrl = 'https://github.com/ImranR98/Obtainium';
+const String obtainiumId = 'io.github.shido275.obtainiumnexus';
+const String obtainiumUrl = 'https://github.com/shido275/Obtainium-Nexus';
 
 /// Sentinel stored as the export directory on devices without a document-tree
-/// picker (typically TVs): exports go to `Downloads/Obtainium/` through
+/// picker (typically TVs): exports go to `Downloads/Obtainium Nexus/` through
 /// MediaStore instead of a user-picked SAF tree.
 const String kDownloadsExportDir = 'tv-downloads:';
 const Color obtainiumThemeColor = Color(0xFF6438B5);
@@ -122,10 +126,14 @@ class SettingsProvider with ChangeNotifier {
     );
     _cachedDefaultAppDir ??= (await getAppStorageDir()).path;
     if (_cachedIsTV == null) {
-      final info = await DeviceInfoPlugin().androidInfo;
-      _cachedIsTV =
-          info.systemFeatures.contains('android.hardware.type.television') ||
-          info.systemFeatures.contains('android.software.leanback');
+      if (NexusPlatform.isAndroid) {
+        final info = await DeviceInfoPlugin().androidInfo;
+        _cachedIsTV =
+            info.systemFeatures.contains('android.hardware.type.television') ||
+            info.systemFeatures.contains('android.software.leanback');
+      } else {
+        _cachedIsTV = false;
+      }
     }
     defaultAppDir = _cachedDefaultAppDir;
     isTV = _cachedIsTV!;
@@ -416,6 +424,7 @@ class SettingsProvider with ChangeNotifier {
   /// to prevent infinite loops on systems where the permission dialog never
   /// appears.
   Future<bool> getInstallPermission({bool enforce = false}) async {
+    if (!NexusPlatform.isAndroid) return true;
     var attempts = 0;
     const maxAttempts = 10;
     while (!(await Permission.requestInstallPackages.isGranted)) {
@@ -516,6 +525,8 @@ class SettingsProvider with ChangeNotifier {
     prefs?.setBool(settingId, value);
     notifyListeners();
   }
+
+  void notifySettingsChanged() => notifyListeners();
 
   String? _categoriesRaw;
   Map<String, int>? _categoriesCache;
@@ -716,6 +727,15 @@ class SettingsProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  bool get minimizeToTray {
+    return _getBool('minimizeToTray') ?? false;
+  }
+
+  set minimizeToTray(bool val) {
+    prefs?.setBool('minimizeToTray', val);
+    notifyListeners();
+  }
+
   bool get enableCertificatePinning {
     return _getBool('enableCertificatePinning') ?? false;
   }
@@ -802,7 +822,39 @@ class SettingsProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  Future<String> _defaultExportDirPath() async {
+    Directory base;
+    if (NexusPlatform.isIOS) {
+      base = await getApplicationDocumentsDirectory();
+    } else {
+      base =
+          await getDownloadsDirectory() ??
+          await getApplicationDocumentsDirectory();
+    }
+    final dir = Directory(
+      '${base.path}${Platform.pathSeparator}Obtainium Nexus',
+    );
+    await dir.create(recursive: true);
+    return dir.path;
+  }
+
   Future<Uri?> getExportDir() async {
+    if (!NexusPlatform.isAndroid) {
+      var dirPath = _getString('exportDir');
+      if (dirPath == kDownloadsExportDir) dirPath = null;
+      try {
+        if (dirPath == null || dirPath.startsWith('content://')) {
+          dirPath = await _defaultExportDirPath();
+        }
+        final dir = Directory(dirPath);
+        if (!dir.existsSync()) await dir.create(recursive: true);
+        if (!dir.existsSync()) return null;
+        return Uri.file(dir.path);
+      } catch (e) {
+        AppLogger.error(e, message: 'Failed to resolve export directory');
+        return null;
+      }
+    }
     final uriString = _getString('exportDir');
     if (uriString == null) {
       return null;
@@ -828,7 +880,7 @@ class SettingsProvider with ChangeNotifier {
     return uri;
   }
 
-  /// Switches exports to the MediaStore-backed `Downloads/Obtainium/` folder
+  /// Switches exports to the MediaStore-backed `Downloads/Obtainium Nexus/` folder
   /// for devices without a document-tree picker.
   Future<void> useDownloadsExportDir() async {
     await prefs?.setString('exportDir', kDownloadsExportDir);
@@ -836,6 +888,21 @@ class SettingsProvider with ChangeNotifier {
   }
 
   Future<void> pickExportDir() async {
+    if (!NexusPlatform.isAndroid) {
+      if (!NexusPlatform.isDesktop) return;
+      final current = _getString('exportDir');
+      final initial = current != null && Directory(current).existsSync()
+          ? current
+          : await _defaultExportDirPath();
+      final selected = await FilePicker.getDirectoryPath(
+        initialDirectory: initial,
+      );
+      if (selected != null && selected.isNotEmpty) {
+        await prefs?.setString('exportDir', selected);
+        notifyListeners();
+      }
+      return;
+    }
     final existingSAFPerms = (await saf.persistedUriPermissions()) ?? [];
     final currentOneWayDataSyncDir = await getExportDir();
     final Uri? newOneWayDataSyncDir;
