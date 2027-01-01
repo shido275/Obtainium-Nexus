@@ -20,6 +20,7 @@ import 'package:obtainium/installers/stock_installer.dart';
 import 'package:obtainium/installers/install_utils.dart';
 import 'package:obtainium/main.dart' show appNavigatorKey;
 import 'package:obtainium/nexus/install/desktop_install_flow.dart';
+import 'package:obtainium/nexus/packages/download_file_cleanup.dart';
 import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/nexus/platform/android_device_info.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
@@ -533,10 +534,12 @@ extension AppsProviderInstall on AppsProvider {
       // Delete older versions of the file if any (keyed to the resolved id,
       // since the id may have changed from a placeholder to the real package).
       for (var file in downloadedFile.parent.listSync()) {
-        final fn = file.uri.pathSegments.last;
-        if (fn.startsWith('$resolvedAppId-') &&
-            FileSystemEntity.isFileSync(file.path) &&
-            file.path != downloadedFile.path) {
+        if (isOldAppDownloadFile(
+              candidatePath: file.path,
+              currentPath: downloadedFile.path,
+              appId: resolvedAppId,
+            ) &&
+            FileSystemEntity.isFileSync(file.path)) {
           unawaited(file.delete(recursive: true));
         }
       }

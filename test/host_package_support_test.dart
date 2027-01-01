@@ -7,6 +7,7 @@ import 'package:obtainium/app_sources/direct_apk_link.dart';
 import 'package:obtainium/app_sources/github.dart';
 import 'package:obtainium/app_sources/html.dart';
 import 'package:obtainium/custom_errors.dart';
+import 'package:obtainium/nexus/packages/download_file_cleanup.dart';
 import 'package:obtainium/nexus/packages/host_package_support.dart';
 import 'package:obtainium/nexus/platform/nexus_platform.dart';
 import 'package:obtainium/providers/source_provider.dart';
@@ -386,6 +387,35 @@ void main() {
         'https://example.com/files/app.deb',
       ]);
       expect(urls.map((e) => e.key), ['app.exe', 'app.deb']);
+    });
+  });
+
+  group('download file cleanup', () {
+    test('keeps the current Windows download with mixed separators', () {
+      expect(
+        isOldAppDownloadFile(
+          candidatePath: r'C:\cache\apks\shido275.xtagger-123.exe',
+          currentPath: r'C:\cache/apks/shido275.xtagger-123.exe',
+          appId: 'shido275.xtagger',
+        ),
+        isFalse,
+      );
+      expect(
+        isOldAppDownloadFile(
+          candidatePath: r'C:\cache\apks\shido275.xtagger-456.exe',
+          currentPath: r'C:\cache/apks/shido275.xtagger-123.exe',
+          appId: 'shido275.xtagger',
+        ),
+        isTrue,
+      );
+      expect(
+        isOldAppDownloadFile(
+          candidatePath: r'C:\cache\apks\other.app-456.exe',
+          currentPath: r'C:\cache/apks/shido275.xtagger-123.exe',
+          appId: 'shido275.xtagger',
+        ),
+        isFalse,
+      );
     });
   });
 
